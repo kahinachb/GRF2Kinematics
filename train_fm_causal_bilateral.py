@@ -54,6 +54,7 @@ def load_split(root, subjects, moment, bw):
             files = [root / r["file"] for r in rows if r["subject"] == s and r["split"] == split]
             if not files:
                 raise FileNotFoundError(f"Aucune variante {split} pour {s} dans {root}")
+            print(f"chargement {s}/{split}: {len(files)} fichiers...", flush=True)
             arrays = []
             for f in files:
                 with np.load(f) as z:
@@ -243,13 +244,15 @@ def parse_args():
 def main():
     args = parse_args(); seed_all(args.seed); args.output_dir.mkdir(parents=True, exist_ok=True)
     device = torch.device(args.device)
+    print(f"device={device}" + (f" ({torch.cuda.get_device_name(device)})" if device.type == "cuda" else
+                                " -- ATTENTION: pas de GPU, l'entrainement sera tres lent"), flush=True)
     data = load_split(args.data_root, args.subjects, args.moment, args.bw_normalize)
     reals = {s: load_real(args.real_root, s, args.moment, args.bw_normalize) for s in args.subjects}
     X = np.concatenate([x for s in args.subjects for x, _ in data[("train", s)]])
     Y = np.concatenate([y for s in args.subjects for _, y in data[("train", s)]])
     stats = (X.mean(0), X.std(0) + 1e-6, Y.mean(0), Y.std(0) + 1e-6)
     del X, Y
-    print(f"device={device} subjects={args.subjects} moment={args.moment} bw={args.bw_normalize} " +
+    print(f"subjects={args.subjects} moment={args.moment} bw={args.bw_normalize} " +
           " ".join(f"{k[1]}/{k[0]}={len(v)}" for k, v in data.items()), flush=True)
     (args.output_dir / "config.json").write_text(json.dumps({k: str(v) for k, v in vars(args).items()}, indent=1))
 
