@@ -12,14 +12,18 @@
 
 echo "example: $0 --gpu 1"
 
+# Chemin absolu du repo, calcule AVANT sbatchHelpers5.sh: le helper fait un cd vers un
+# dossier temporaire (/pfcalcul/work/.../results/slurm-*/) qui ne contient que des liens
+# vers le dossier du script (slurm/), pas vers le repo.
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+
 EXEC="python train_fm_causal_bilateral.py"
 GPU_REQUIRED=true
 
 . /pfcalcul/tools/sbatchHelpers5.sh
 
 DATA=/datasets/GRF2Kine
-# Chemin absolu du repo (dossier parent de slurm/): marche quel que soit le dossier de lancement.
-REPO=$(cd "$(dirname "$0")/.." && pwd)
+echo "repo: $REPO"
 EXPS=${EXPS:-"christine jovana both"}
 
 for exp in $EXPS; do
@@ -51,6 +55,9 @@ sbatch ${sbatchopt} << eof
 /pfcalcul/work/kchalabi/envs/lstm/datasynch_perso /datasets/GRF2Kine
 
 cd $REPO
+for d in $DATA/GRF2Kinematics_bilateral $DATA/GRF2Kine_real_refs; do
+    [ -d \$d ] || { echo "ERREUR: dossier de donnees introuvable: \$d"; exit 3; }
+done
 
 time $EXEC
 
