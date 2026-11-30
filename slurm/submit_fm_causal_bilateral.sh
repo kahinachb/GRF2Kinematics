@@ -7,7 +7,8 @@
 # Donnees attendues (rsync vers /pfcalcul/datasets/GRF2Kine):
 #   /datasets/GRF2Kine/GRF2Kinematics_bilateral
 #   /datasets/GRF2Kine/GRF2Kine_real_refs
-# Resultats: GRF2Kinematics/results_fm_causal_bilateral/<exp>/ ; logs: out_fm_bilateral_<exp>.txt
+# A lancer depuis n'importe quel dossier (ex: depuis GRF2Kinematics).
+# Resultats: <repo>/results_fm_causal_bilateral/<exp>/ ; logs: <repo>/out_fm_bilateral_<exp>.txt
 
 echo "example: $0 --gpu 1"
 
@@ -17,6 +18,8 @@ GPU_REQUIRED=true
 . /pfcalcul/tools/sbatchHelpers5.sh
 
 DATA=/datasets/GRF2Kine
+# Chemin absolu du repo (dossier parent de slurm/): marche quel que soit le dossier de lancement.
+REPO=$(cd "$(dirname "$0")/.." && pwd)
 EXPS=${EXPS:-"christine jovana both"}
 
 for exp in $EXPS; do
@@ -36,8 +39,8 @@ sbatch ${sbatchopt} << eof
 #SBATCH --mail-type=ALL
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
-#SBATCH --output=out_fm_bilateral_$exp.txt
-#SBATCH --error=error_fm_bilateral_$exp.txt
+#SBATCH --output=$REPO/out_fm_bilateral_$exp.txt
+#SBATCH --error=$REPO/error_fm_bilateral_$exp.txt
 #SBATCH --partition=gpu
 #SBATCH --gres=gpu:1
 #SBATCH --mem-per-gpu=50000
@@ -47,7 +50,7 @@ sbatch ${sbatchopt} << eof
 
 /pfcalcul/work/kchalabi/envs/lstm/datasynch_perso /datasets/GRF2Kine
 
-cd GRF2Kinematics
+cd $REPO
 
 time $EXEC
 
