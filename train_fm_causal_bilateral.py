@@ -4,7 +4,13 @@ Meme architecture que train_fm_causal_windows_christine_npz.py (Transformer sur
 l'historique des GRFM, dernier token -> MLP de vitesse, Heun a 20 pas).
 
 * Entrainement sur les variantes ``train`` de variant_splits.csv des sujets
-  choisis (--subjects Christine, Jovana, ou les deux).
+  choisis (--subjects, parmi les 7 sujets du dataset).
+* Mode leave-one-subject-out (--test-subject S): entrainement sur les 6 autres
+  sujets, selection sur leurs variantes ``validation``. S n'intervient jamais
+  dans l'entrainement ni dans la selection; il est evalue sur son essai reel
+  complet (aucune fuite: ni sa cinematique ni ses forces n'ont ete vues) et sur
+  ses variantes synthetiques ``test``. Les sujets d'entrainement sont evalues
+  sur la 2e moitie de leur essai reel, pour comparaison.
 * Selection du modele sur la loss FM des variantes ``validation``.
 * Le reel n'intervient jamais dans la selection: il est seulement evalue
   (suivi tous les --eval-every epochs, puis evaluation finale).
@@ -13,12 +19,13 @@ l'historique des GRFM, dernier token -> MLP de vitesse, Heun a 20 pas).
   sur les premieres repetitions de l'essai reel: le dernier tiers est le
   chiffre le plus propre.
 
-Les essais reels viennent de prepare_real_references.py (--real-root).
+Les essais reels viennent de prepare_real_references_all.py (--real-root).
 
 Exemples:
   python train_fm_causal_bilateral.py --subjects Christine --output-dir results_fm_bilateral/christine
   python train_fm_causal_bilateral.py --subjects Jovana --output-dir results_fm_bilateral/jovana
   python train_fm_causal_bilateral.py --subjects Christine Jovana --output-dir results_fm_bilateral/both
+  python train_fm_causal_bilateral.py --test-subject Vincent --bw-normalize --windows 100
 """
 import argparse
 import csv
@@ -33,6 +40,7 @@ import torch.nn as nn
 from train_fm_causal_windows_christine_npz import CausalFlowModel, EMA, heun, seed_all
 from train_linear_christine_npz import JOINT_NAMES, NPZ_TO_CANONICAL, correlation_columns
 
+ALL_SUBJECTS = ["Christine", "Jovana", "Jeremy", "Maria", "Serge", "Subject1", "Vincent"]
 LEGS = slice(0, 12)  # ordre canonique: jambe D (6), jambe G (6), haut du corps (17)
 
 
@@ -46,10 +54,10 @@ def to_xy(z, prefix, moment, bw_normalize):
     return x, y
 
 
-def load_split(root, subjects, moment, bw):
+def load_split(root, subjects, moment, bw, splits=("train", "validation", "test")):
     rows = list(csv.DictReader(open(root / "variant_splits.csv")))
     out = {}
-    for split in ("train", "validation", "test"):
+    for split in splits:
         for s in subjects:
             files = [root / r["file"] for r in rows if r["subject"] == s and r["split"] == split]
             if not files:
@@ -131,11 +139,15 @@ def train_window(args, window, data, reals, stats, device):
     train = Frames([r for s in args.subjects for r in data[("train", s)]], window, stats, device)
     val = Frames([r for s in args.subjects for r in data[("validation", s)]], window, stats, device)
     evals = {}
-    for s in args.subjects:
+    full = args.subjects if args.test_subject is None else [args.test_subject]
+    for s in full:  # sujets test (LOSO) ou sujets entraines (mode standard): toutes les evaluations
         evals[(s, "synth_test")] = Frames(data[("test", s)], window, stats, device, args.first_eval_frame)
         evals[(s, "real_full")] = Frames([reals[s]], window, stats, device, args.first_eval_frame)
         evals[(s, "real_2nd_half")] = Frames([reals[s]], window, stats, device, last_fraction=.5)
         evals[(s, "real_last_third")] = Frames([reals[s]], window, stats, device, last_fraction=1 / 3)
+    if args.test_subject is not None:  # LOSO: sujets d'entrainement, pour comparaison
+        for s in args.subjects:
+            evals[(s, "real_2nd_half")] = Frames([reals[s]], window, stats, device, last_fraction=.5)
 
     model = CausalFlowModel(window, args.dim, args.heads, args.layers).to(device)
     ema = EMA(model, args.ema)
@@ -170,7 +182,7 @@ def train_window(args, window, data, reals, stats, device):
                         "stats": {k: v.tolist() for k, v in zip(("xm", "xs", "ym", "ys"), stats)}},
                        out / "best.pth")
         if args.eval_every and (epoch % args.eval_every == 0 or epoch == args.epochs - 1):
-            for s in args.subjects:  # suivi uniquement, jamais utilise pour choisir le modele
+            for s in full:  # suivi uniquement, jamais utilise pour choisir le modele
                 ref, pred = predict(model, evals[(s, "real_full")], args.monitor_steps,
                                     args.eval_batch_size, args.monitor_stride, args.seed)
                 row[f"{s}_real_rmse_legs"] = metrics(ref, pred, ym, ys)[2]["rmse_legs"]
@@ -190,13 +202,14 @@ def train_window(args, window, data, reals, stats, device):
         stride = args.eval_stride if domain == "synth_test" else 1
         ref, pred = predict(model, frames, args.steps, args.eval_batch_size, stride, args.seed)
         rmse, cc, summ = metrics(ref, pred, ym, ys)
-        results.append(dict(window=window, subject=s, domain=domain, best_epoch=ckpt["epoch"], **summ))
+        role = "test" if s == args.test_subject else "train"
+        results.append(dict(window=window, subject=s, role=role, domain=domain, best_epoch=ckpt["epoch"], **summ))
         with (out / f"metrics_per_dof_{s}_{domain}.csv").open("w", newline="") as f:
             w = csv.writer(f); w.writerow(["dof", "rmse_deg", "cc"]); w.writerows(zip(JOINT_NAMES, rmse, cc))
         if domain == "real_full":
             np.savez(out / f"predictions_{s}_real.npz", q_ref=ref * ys + ym, q_pred=pred * ys + ym,
                      frames=frames.idx.cpu().numpy(), joint_names=np.array(JOINT_NAMES))
-        print(f"[W={window}] {s:9s} {domain:16s} RMSE jambes={summ['rmse_legs']:.2f} "
+        print(f"[W={window}] {s:9s} ({role}) {domain:16s} RMSE jambes={summ['rmse_legs']:.2f} "
               f"tous={summ['rmse_all']:.2f} genouD={summ['rmse_rknee']:.2f} CC med={summ['cc_median']:.2f}",
               flush=True)
     return results
@@ -205,9 +218,12 @@ def train_window(args, window, data, reals, stats, device):
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--data-root", type=Path,
-                   default=Path("DATA/GRF2Kinematics_Christine_Jovana_1000/GRF2Kinematics_bilateral"))
-    p.add_argument("--real-root", type=Path, default=Path("DATA/GRF2Kine_real_refs"))
-    p.add_argument("--subjects", nargs="+", default=["Christine"], choices=["Christine", "Jovana"])
+                   default=Path("DATA/GRF2Kinematics_AllSubjects_3500_complete/GRF2Kinematics_bilateral"))
+    p.add_argument("--real-root", type=Path, default=Path("DATA/GRF2Kine_real_refs_all"))
+    p.add_argument("--subjects", nargs="+", default=None, choices=ALL_SUBJECTS,
+                   help="Sujets d'entrainement (defaut: Christine; en LOSO: les 7 sauf --test-subject).")
+    p.add_argument("--test-subject", default=None, choices=ALL_SUBJECTS,
+                   help="Leave-one-subject-out: sujet exclu de l'entrainement et de la selection.")
     p.add_argument("--output-dir", type=Path, default=None)
     p.add_argument("--windows", type=int, nargs="+", default=[1, 50, 100])
     p.add_argument("--moment", choices=["foot", "origin"], default="foot",
@@ -236,8 +252,14 @@ def parse_args():
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = p.parse_args()
+    if args.subjects is None:
+        args.subjects = ALL_SUBJECTS if args.test_subject else ["Christine"]
+    if args.test_subject is not None:
+        args.subjects = [s for s in args.subjects if s != args.test_subject]
     if args.output_dir is None:
-        args.output_dir = Path("results_fm_causal_bilateral") / "_".join(s.lower() for s in args.subjects)
+        name = (f"loso_{args.test_subject.lower()}" if args.test_subject
+                else "_".join(s.lower() for s in args.subjects))
+        args.output_dir = Path("results_fm_causal_bilateral") / name
     return args
 
 
@@ -247,12 +269,16 @@ def main():
     print(f"device={device}" + (f" ({torch.cuda.get_device_name(device)})" if device.type == "cuda" else
                                 " -- ATTENTION: pas de GPU, l'entrainement sera tres lent"), flush=True)
     data = load_split(args.data_root, args.subjects, args.moment, args.bw_normalize)
-    reals = {s: load_real(args.real_root, s, args.moment, args.bw_normalize) for s in args.subjects}
+    evaluated = list(args.subjects)
+    if args.test_subject is not None:  # sujet test: seulement ses variantes test, jamais train/validation
+        data.update(load_split(args.data_root, [args.test_subject], args.moment, args.bw_normalize, ("test",)))
+        evaluated.append(args.test_subject)
+    reals = {s: load_real(args.real_root, s, args.moment, args.bw_normalize) for s in evaluated}
     X = np.concatenate([x for s in args.subjects for x, _ in data[("train", s)]])
     Y = np.concatenate([y for s in args.subjects for _, y in data[("train", s)]])
     stats = (X.mean(0), X.std(0) + 1e-6, Y.mean(0), Y.std(0) + 1e-6)
     del X, Y
-    print(f"subjects={args.subjects} moment={args.moment} bw={args.bw_normalize} " +
+    print(f"subjects={args.subjects} test_subject={args.test_subject} moment={args.moment} bw={args.bw_normalize} " +
           " ".join(f"{k[1]}/{k[0]}={len(v)}" for k, v in data.items()), flush=True)
     (args.output_dir / "config.json").write_text(json.dumps({k: str(v) for k, v in vars(args).items()}, indent=1))
 
