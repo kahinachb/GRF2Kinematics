@@ -19,6 +19,11 @@ l'historique des GRFM, dernier token -> MLP de vitesse, Heun a 20 pas).
   sur les premieres repetitions de l'essai reel: le dernier tiers est le
   chiffre le plus propre.
 
+* --predict-pelvis: le modele predit en plus 4 grandeurs de la pose du bassin, celles qui sont observables a
+  partir des efforts au sol: sa hauteur au-dessus du sol et la verticale exprimee dans son repere (roulis et
+  tangage par rapport a la gravite). La position horizontale et le lacet ne sont pas predits. Sorties dans
+  results_fm_causal_bilateral/loso_pelvis_<sujet>.
+
 Les essais reels viennent de prepare_real_references_all.py (--real-root).
 
 Exemples:
@@ -42,19 +47,37 @@ from train_linear_christine_npz import JOINT_NAMES, NPZ_TO_CANONICAL, correlatio
 
 ALL_SUBJECTS = ["Christine", "Jovana", "Jeremy", "Maria", "Serge", "Subject1", "Vincent"]
 LEGS = slice(0, 12)  # ordre canonique: jambe D (6), jambe G (6), haut du corps (17)
+N_ANGLES = 29
+PELVIS_NAMES = ["pelvis_height", "gravity_in_pelvis_x", "gravity_in_pelvis_y", "gravity_in_pelvis_z"]
+
+
+def pelvis_features(q):
+    """Composantes de la pose du bassin observables a partir des GRFM (4 colonnes).
+
+    * hauteur du bassin au-dessus du sol (m): q[:, 2], le sol est en z = 0;
+    * direction de la verticale exprimee dans le repere du bassin, R^T e_z (vecteur unitaire): encode le roulis et
+      le tangage du bassin par rapport a la gravite, sans le lacet ni la position horizontale, qui ne sont pas
+      observables a partir des efforts au sol.
+    q[:, 3:7] est le quaternion (x, y, z, w) de la base flottante (repere monde -> bassin).
+    """
+    x, y, z, w = (q[:, 3:7] / np.linalg.norm(q[:, 3:7], axis=1, keepdims=True)).T
+    g = np.c_[2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]  # 3e ligne de R = R^T e_z
+    return np.c_[q[:, 2], g]
 
 
 # ---------------------------------------------------------------- donnees
-def to_xy(z, prefix, moment, bw_normalize):
+def to_xy(z, prefix, moment, bw_normalize, pelvis=False):
     suffix = "world" if moment == "foot" else "origin_world"
     x = np.c_[z[f"{prefix}left_{suffix}"], z[f"{prefix}right_{suffix}"]].astype(np.float32)
     if bw_normalize:  # poids du corps ~ Fz total moyen de l'enregistrement
         x = x / (x[:, 2] + x[:, 8]).mean()
     y = np.asarray(z["q"][:, 7:36], dtype=np.float32)[:, NPZ_TO_CANONICAL]
+    if pelvis:
+        y = np.c_[y, pelvis_features(np.asarray(z["q"], dtype=np.float64))].astype(np.float32)
     return x, y
 
 
-def load_split(root, subjects, moment, bw, splits=("train", "validation", "test")):
+def load_split(root, subjects, moment, bw, splits=("train", "validation", "test"), pelvis=False):
     rows = list(csv.DictReader(open(root / "variant_splits.csv")))
     out = {}
     for split in splits:
@@ -66,15 +89,15 @@ def load_split(root, subjects, moment, bw, splits=("train", "validation", "test"
             arrays = []
             for f in files:
                 with np.load(f) as z:
-                    arrays.append(to_xy(z, "grfm_", moment, bw))
+                    arrays.append(to_xy(z, "grfm_", moment, bw, pelvis))
             out[(split, s)] = arrays
     return out
 
 
-def load_real(real_root, subject, moment, bw):
+def load_real(real_root, subject, moment, bw, pelvis=False):
     path, = sorted(real_root.glob(f"{subject}_*_reference.npz"))
     with np.load(path) as z:
-        return to_xy(z, "grfm_", moment, bw)
+        return to_xy(z, "grfm_", moment, bw, pelvis)
 
 
 class Frames:
@@ -124,12 +147,24 @@ def predict(model, frames, steps, batch_size, stride, seed):
 
 
 def metrics(ref, pred, ym, ys):
+    """Metriques des 29 angles (deg) et, si la cible contient le bassin, de sa hauteur (cm) et de son inclinaison
+    (angle entre la verticale predite et la verticale de reference dans le repere du bassin, deg)."""
     ref, pred = ref * ys + ym, pred * ys + ym
-    rmse = np.degrees(np.sqrt(((pred - ref) ** 2).mean(0)))
-    cc = correlation_columns(ref, pred)
-    return rmse, cc, dict(rmse_all=float(rmse.mean()), rmse_legs=float(rmse[LEGS].mean()),
-                          cc_median=float(np.nanmedian(cc)), cc_legs_median=float(np.nanmedian(cc[LEGS])),
-                          rmse_rknee=float(rmse[JOINT_NAMES.index("Rknee_flex_ext")]))
+    a_ref, a_pred = ref[:, :N_ANGLES], pred[:, :N_ANGLES]
+    rmse = np.degrees(np.sqrt(((a_pred - a_ref) ** 2).mean(0)))
+    cc = correlation_columns(a_ref, a_pred)
+    summ = dict(rmse_all=float(rmse.mean()), rmse_legs=float(rmse[LEGS].mean()),
+                cc_median=float(np.nanmedian(cc)), cc_legs_median=float(np.nanmedian(cc[LEGS])),
+                rmse_rknee=float(rmse[JOINT_NAMES.index("Rknee_flex_ext")]))
+    if ref.shape[1] > N_ANGLES:
+        h_ref, h_pred = ref[:, N_ANGLES], pred[:, N_ANGLES]
+        g_ref, g_pred = ref[:, N_ANGLES + 1:], pred[:, N_ANGLES + 1:]
+        g_pred = g_pred / np.linalg.norm(g_pred, axis=1, keepdims=True)
+        tilt = np.degrees(np.arccos(np.clip((g_ref * g_pred).sum(1) / np.linalg.norm(g_ref, axis=1), -1, 1)))
+        summ.update(pelvis_height_rmse_cm=float(np.sqrt(((h_pred - h_ref) ** 2).mean()) * 100),
+                    pelvis_height_cc=float(np.corrcoef(h_ref, h_pred)[0, 1]),
+                    pelvis_tilt_err_deg=float(tilt.mean()))
+    return rmse, cc, summ
 
 
 # ---------------------------------------------------------------- entrainement
@@ -149,7 +184,8 @@ def train_window(args, window, data, reals, stats, device):
         for s in args.subjects:
             evals[(s, "real_2nd_half")] = Frames([reals[s]], window, stats, device, last_fraction=.5)
 
-    model = CausalFlowModel(window, args.dim, args.heads, args.layers).to(device)
+    model = CausalFlowModel(window, args.dim, args.heads, args.layers,
+                            out_dim=N_ANGLES + (len(PELVIS_NAMES) if args.predict_pelvis else 0)).to(device)
     ema = EMA(model, args.ema)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     n_steps = args.epochs * (len(train.idx) // args.frame_stride // args.batch_size + 1)
@@ -185,7 +221,10 @@ def train_window(args, window, data, reals, stats, device):
             for s in full:  # suivi uniquement, jamais utilise pour choisir le modele
                 ref, pred = predict(model, evals[(s, "real_full")], args.monitor_steps,
                                     args.eval_batch_size, args.monitor_stride, args.seed)
-                row[f"{s}_real_rmse_legs"] = metrics(ref, pred, ym, ys)[2]["rmse_legs"]
+                summ = metrics(ref, pred, ym, ys)[2]
+                row[f"{s}_real_rmse_legs"] = summ["rmse_legs"]
+                if args.predict_pelvis:
+                    row[f"{s}_real_pelvis_height_cm"] = summ["pelvis_height_rmse_cm"]
         model.load_state_dict(raw)
         history.append(row)
         print(f"W={window} ep={epoch:03d} " + " ".join(f"{k}={v:.4f}" for k, v in row.items() if k != "epoch")
@@ -207,10 +246,17 @@ def train_window(args, window, data, reals, stats, device):
         with (out / f"metrics_per_dof_{s}_{domain}.csv").open("w", newline="") as f:
             w = csv.writer(f); w.writerow(["dof", "rmse_deg", "cc"]); w.writerows(zip(JOINT_NAMES, rmse, cc))
         if domain == "real_full":
-            np.savez(out / f"predictions_{s}_real.npz", q_ref=ref * ys + ym, q_pred=pred * ys + ym,
-                     frames=frames.idx.cpu().numpy(), joint_names=np.array(JOINT_NAMES))
+            ref, pred = ref * ys + ym, pred * ys + ym
+            extra = {}
+            if args.predict_pelvis:
+                extra = dict(pelvis_ref=ref[:, N_ANGLES:], pelvis_pred=pred[:, N_ANGLES:],
+                             pelvis_names=np.array(PELVIS_NAMES))
+            np.savez(out / f"predictions_{s}_real.npz", q_ref=ref[:, :N_ANGLES], q_pred=pred[:, :N_ANGLES],
+                     frames=frames.idx.cpu().numpy(), joint_names=np.array(JOINT_NAMES), **extra)
+        pelv = (f" bassin: hauteur={summ['pelvis_height_rmse_cm']:.2f}cm (CC {summ['pelvis_height_cc']:.2f}) "
+                f"inclinaison={summ['pelvis_tilt_err_deg']:.2f}deg" if args.predict_pelvis else "")
         print(f"[W={window}] {s:9s} ({role}) {domain:16s} RMSE jambes={summ['rmse_legs']:.2f} "
-              f"tous={summ['rmse_all']:.2f} genouD={summ['rmse_rknee']:.2f} CC med={summ['cc_median']:.2f}",
+              f"tous={summ['rmse_all']:.2f} genouD={summ['rmse_rknee']:.2f} CC med={summ['cc_median']:.2f}{pelv}",
               flush=True)
     return results
 
@@ -230,6 +276,8 @@ def parse_args():
                    help="Moments au point pied (convention precedente) ou a l'origine monde.")
     p.add_argument("--bw-normalize", action=argparse.BooleanOptionalAction, default=False,
                    help="Divise les GRFM par le Fz total moyen de chaque enregistrement.")
+    p.add_argument("--predict-pelvis", action="store_true",
+                   help="Predit aussi la hauteur du bassin et son inclinaison par rapport a la gravite (4 sorties).")
     p.add_argument("--epochs", type=int, default=100)
     p.add_argument("--batch-size", type=int, default=512)
     p.add_argument("--frame-stride", type=int, default=10,
@@ -259,6 +307,8 @@ def parse_args():
     if args.output_dir is None:
         name = (f"loso_{args.test_subject.lower()}" if args.test_subject
                 else "_".join(s.lower() for s in args.subjects))
+        if args.predict_pelvis:
+            name = name.replace("loso_", "loso_pelvis_", 1) if args.test_subject else name + "_pelvis"
         args.output_dir = Path("results_fm_causal_bilateral") / name
     return args
 
@@ -268,12 +318,13 @@ def main():
     device = torch.device(args.device)
     print(f"device={device}" + (f" ({torch.cuda.get_device_name(device)})" if device.type == "cuda" else
                                 " -- ATTENTION: pas de GPU, l'entrainement sera tres lent"), flush=True)
-    data = load_split(args.data_root, args.subjects, args.moment, args.bw_normalize)
+    data = load_split(args.data_root, args.subjects, args.moment, args.bw_normalize, pelvis=args.predict_pelvis)
     evaluated = list(args.subjects)
     if args.test_subject is not None:  # sujet test: seulement ses variantes test, jamais train/validation
-        data.update(load_split(args.data_root, [args.test_subject], args.moment, args.bw_normalize, ("test",)))
+        data.update(load_split(args.data_root, [args.test_subject], args.moment, args.bw_normalize, ("test",),
+                               pelvis=args.predict_pelvis))
         evaluated.append(args.test_subject)
-    reals = {s: load_real(args.real_root, s, args.moment, args.bw_normalize) for s in evaluated}
+    reals = {s: load_real(args.real_root, s, args.moment, args.bw_normalize, args.predict_pelvis) for s in evaluated}
     X = np.concatenate([x for s in args.subjects for x, _ in data[("train", s)]])
     Y = np.concatenate([y for s in args.subjects for _, y in data[("train", s)]])
     stats = (X.mean(0), X.std(0) + 1e-6, Y.mean(0), Y.std(0) + 1e-6)

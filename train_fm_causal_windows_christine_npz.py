@@ -60,18 +60,19 @@ class TimeEmbedding(nn.Module):
 
 
 class CausalFlowModel(nn.Module):
-    def __init__(self, max_window, dim=128, heads=4, layers=3):
+    def __init__(self, max_window, dim=128, heads=4, layers=3, out_dim=29):
         super().__init__()
+        self.out_dim = out_dim
         self.cond_in = nn.Linear(12, dim)
         self.pos = nn.Parameter(torch.randn(1, max_window, dim) * .01)
         layer = nn.TransformerEncoderLayer(dim, heads, dim*4, dropout=.1,
                                            activation="gelu", batch_first=True,
                                            norm_first=True)
         self.encoder = nn.TransformerEncoder(layer, layers)
-        self.x_in = nn.Linear(29, dim)
+        self.x_in = nn.Linear(out_dim, dim)
         self.time = nn.Sequential(TimeEmbedding(dim), nn.Linear(dim, dim), nn.SiLU())
         self.out = nn.Sequential(nn.Linear(dim*3, dim*2), nn.SiLU(),
-                                 nn.Linear(dim*2, dim), nn.SiLU(), nn.Linear(dim, 29))
+                                 nn.Linear(dim*2, dim), nn.SiLU(), nn.Linear(dim, out_dim))
 
     def forward(self, x_t, t, condition):
         # Tous les tokens de condition sont <= temps courant: pas de fuite future.
@@ -93,7 +94,7 @@ class EMA:
 
 @torch.no_grad()
 def heun(model, condition, steps):
-    x = torch.randn((len(condition), 29), device=condition.device)
+    x = torch.randn((len(condition), getattr(model, "out_dim", 29)), device=condition.device)
     dt = 1 / steps
     for i in range(steps):
         t0 = torch.full((len(x),), i/steps, device=x.device)

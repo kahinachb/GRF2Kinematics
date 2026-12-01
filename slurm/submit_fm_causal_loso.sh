@@ -4,11 +4,13 @@
 #   sh slurm/submit_fm_causal_loso.sh --gpu 1                                  # les 7 sujets test, W=100
 #   TEST_SUBJECTS="Maria Vincent" sh slurm/submit_fm_causal_loso.sh --gpu 1    # seulement ces sujets
 #   WINDOWS="1 50 100" sh slurm/submit_fm_causal_loso.sh --gpu 1               # plusieurs fenetres par job
+#   PELVIS=1 sh slurm/submit_fm_causal_loso.sh --gpu 1                         # predit aussi hauteur + inclinaison du bassin
 #
 # Donnees attendues (rsync vers /pfcalcul/datasets/GRF2Kine, vues comme /datasets/GRF2Kine dans le job):
 #   /datasets/GRF2Kine/GRF2Kinematics_AllSubjects_3500_complete/GRF2Kinematics_bilateral
 #   /datasets/GRF2Kine/GRF2Kine_real_refs_all
 # Resultats: <repo>/results_fm_causal_bilateral/loso_<sujet>/ ; logs: <repo>/out_fm_loso_<sujet>.txt
+# (avec PELVIS=1: loso_pelvis_<sujet>/ et out_fm_loso_pelvis_<sujet>.txt)
 
 echo "example: $0 --gpu 1"
 
@@ -26,20 +28,22 @@ REAL=$DATA/GRF2Kine_real_refs_all
 echo "repo: $REPO"
 TEST_SUBJECTS=${TEST_SUBJECTS:-"Christine Jovana Jeremy Maria Serge Subject1 Vincent"}
 WINDOWS=${WINDOWS:-"100"}
+PELVIS=${PELVIS:-0}
+if [ "$PELVIS" = "1" ]; then TAG="loso_pelvis"; EXTRA="--predict-pelvis"; else TAG="loso"; EXTRA=""; fi
 
 for subject in $TEST_SUBJECTS; do
     name=$(echo "$subject" | tr '[:upper:]' '[:lower:]')
-    EXEC="python -u train_fm_causal_bilateral.py --data-root $SYNTH --real-root $REAL --test-subject $subject --bw-normalize --windows $WINDOWS --output-dir results_fm_causal_bilateral/loso_$name $useropt"
+    EXEC="python -u train_fm_causal_bilateral.py --data-root $SYNTH --real-root $REAL --test-subject $subject --bw-normalize --windows $WINDOWS $EXTRA --output-dir results_fm_causal_bilateral/${TAG}_$name $useropt"
 
     jobMessage=$(
 sbatch ${sbatchopt} << eof
 #!/bin/bash
-#SBATCH --job-name="loso_$name"
+#SBATCH --job-name="${TAG}_$name"
 #SBATCH --mail-type=ALL
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
-#SBATCH --output=$REPO/out_fm_loso_$name.txt
-#SBATCH --error=$REPO/error_fm_loso_$name.txt
+#SBATCH --output=$REPO/out_fm_${TAG}_$name.txt
+#SBATCH --error=$REPO/error_fm_${TAG}_$name.txt
 #SBATCH --partition=gpu
 #SBATCH --gres=gpu:1
 #SBATCH --mem-per-gpu=50000
