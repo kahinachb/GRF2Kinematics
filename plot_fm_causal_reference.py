@@ -65,6 +65,38 @@ def plot_group(path, time, reference, prediction, indices, title, rmse, cc):
     plt.close(fig)
 
 
+def build_dataset(x, y, window, xm, xs, ym, ys, args):
+    dataset = fm.CausalWindowDataset([], window, xm, xs, ym, ys,
+                                     stride=args.frame_stride,
+                                     first_frame=args.first_eval_frame)
+    dataset.data = [(x.astype(np.float32), y.astype(np.float32))]
+    start = max(window - 1, args.first_eval_frame)
+    dataset.indices = [(0, t) for t in range(start, len(x), args.frame_stride)]
+    return dataset
+
+
+def evaluate_domain(label, title, dataset, model, args, device, ym, ys):
+    loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=False, num_workers=0)
+    ref_norm, pred_norm = predict(model, loader, device, args.steps, args.seed)
+    reference = np.degrees(ref_norm * ys + ym)
+    prediction = np.degrees(pred_norm * ys + ym)
+    rmse = np.sqrt(np.mean((prediction - reference) ** 2, axis=0))
+    cc = correlation_columns(reference, prediction)
+    time = np.asarray([t for _, t in dataset.indices]) * .01
+    plot_group(args.output_dir / f"{label}_lower_body.png", time, reference, prediction,
+               range(12), title, rmse, cc)
+    plot_group(args.output_dir / f"{label}_upper_body.png", time, reference, prediction,
+               range(12, 29), title, rmse, cc)
+    with (args.output_dir / f"{label}_metrics_seed{args.seed}.csv").open("w", newline="") as f:
+        writer = csv.writer(f); writer.writerow(["dof", "rmse_deg", "cc"])
+        writer.writerows(zip(JOINT_NAMES, rmse, cc))
+    np.save(args.output_dir / f"{label}_prediction_deg.npy", prediction.astype(np.float32))
+    np.save(args.output_dir / f"{label}_target_deg.npy", reference.astype(np.float32))
+    print(f"{label}: RMSE moyenne={rmse.mean():.3f} deg | "
+          f"RMSE globale={np.sqrt(np.mean(rmse**2)):.3f} deg | "
+          f"CC median={np.nanmedian(cc):.3f} | CC moyen={np.nanmean(cc):.3f}")
+
+
 def main():
     args = parse_args()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -79,42 +111,23 @@ def main():
     files = discover_variant_files(args.data_root)
     _, _, test = split_files(files, args.seed, .7, .15)
     test_file = test[0]
-    rx, ry = load_pair(test_file, "q", reference=False)
-    dataset = fm.CausalWindowDataset([], window, xm, xs, ym, ys,
-                                     stride=args.frame_stride,
-                                     first_frame=args.first_eval_frame)
-    dataset.data = [(rx.astype(np.float32), ry.astype(np.float32))]
-    start = max(window - 1, args.first_eval_frame)
-    dataset.indices = [(0, t) for t in range(start, len(rx), args.frame_stride)]
-    loader = DataLoader(dataset, batch_size=args.batch_size, shuffle=False, num_workers=0)
-
     state = checkpoint["model"]
     dim = state["cond_in.weight"].shape[0]
     layers = 1 + max(int(key.split(".")[2]) for key in state
                      if key.startswith("encoder.layers.") and key.split(".")[2].isdigit())
     model = fm.CausalFlowModel(window, dim=dim, heads=args.heads, layers=layers).to(device)
     model.load_state_dict(state)
-    ref_norm, pred_norm = predict(model, loader, device, args.steps, args.seed)
-    reference = np.degrees(ref_norm * ys + ym)
-    prediction = np.degrees(pred_norm * ys + ym)
-    rmse = np.sqrt(np.mean((prediction - reference) ** 2, axis=0))
-    cc = correlation_columns(reference, prediction)
-    time = np.asarray([t for _, t in dataset.indices]) * .01
-
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    plot_group(args.output_dir / "reference_lower_body.png", time, reference, prediction,
-               range(12), f"FM causal global - reference reelle - fenetre {window} frames", rmse, cc)
-    plot_group(args.output_dir / "reference_upper_body.png", time, reference, prediction,
-               range(12, 29), f"FM causal global - reference reelle - fenetre {window} frames", rmse, cc)
-    with (args.output_dir / "reference_metrics_seed42.csv").open("w", newline="") as f:
-        writer = csv.writer(f); writer.writerow(["dof", "rmse_deg", "cc"])
-        writer.writerows(zip(JOINT_NAMES, rmse, cc))
-    np.save(args.output_dir / "reference_prediction_deg.npy", prediction.astype(np.float32))
-    np.save(args.output_dir / "reference_target_deg.npy", reference.astype(np.float32))
+    sx, sy = load_pair(test_file, "q", reference=False)
+    rx, ry = load_pair(test_file, "q", reference=True)
+    synth_dataset = build_dataset(sx, sy, window, xm, xs, ym, ys, args)
+    real_dataset = build_dataset(rx, ry, window, xm, xs, ym, ys, args)
     print(f"Checkpoint: {args.checkpoint} (epoch {checkpoint['epoch']}, W={window})")
-    print(f"Reference: {test_file.name}, {len(reference)} points")
-    print(f"RMSE moyenne={rmse.mean():.3f} deg | RMSE globale={np.sqrt(np.mean(rmse**2)):.3f} deg | "
-          f"CC median={np.nanmedian(cc):.3f}")
+    print(f"Dataset: {args.data_root} | variante test: {test_file.name}")
+    evaluate_domain("synthetic", f"Modele Christine sur synthetique - {test_file.name}",
+                    synth_dataset, model, args, device, ym, ys)
+    evaluate_domain("reference", "Modele Christine sur reference reelle",
+                    real_dataset, model, args, device, ym, ys)
     print(f"Figures: {args.output_dir}")
 
 
