@@ -9,7 +9,7 @@
 2. Synthese: par sujet, heatmaps RMSE et CC par DDL pour tous les modeles
    (metrics_per_dof_*: reel complet, et les 75 variantes test synthetiques).
 
-Usage: python plot_fm_bilateral_per_dof.py [--results results_fm_causal_bilateral]
+Usage: python visualization/plot_fm_bilateral_per_dof.py [--results results_fm_causal_bilateral]
 """
 import argparse
 import csv
@@ -22,6 +22,10 @@ from matplotlib.colors import LogNorm, Normalize
 import numpy as np
 import torch
 
+import sys  # noqa: E402
+from pathlib import Path as _Path  # noqa: E402
+_REPO = _Path(__file__).resolve().parents[1]  # racine du repo (modules train_*, utils)
+sys.path[:0] = [str(_REPO), str(_REPO / "visualization")]
 from train_fm_causal_bilateral import Frames, predict, to_xy
 from train_fm_causal_windows_christine_npz import CausalFlowModel
 from train_linear_christine_npz import JOINT_NAMES, correlation_columns

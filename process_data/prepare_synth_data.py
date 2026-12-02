@@ -7,6 +7,10 @@ from pathlib import Path
 from scipy.spatial.transform import Rotation as R
 import pinocchio as pin
 
+import sys  # noqa: E402
+from pathlib import Path as _Path  # noqa: E402
+_REPO = _Path(__file__).resolve().parents[1]  # racine du repo (modules train_*, utils)
+sys.path[:0] = [str(_REPO), str(_REPO / "visualization")]
 from utils.model_utils import build_human_model, get_foot_pose
 
 KINETICS_COLS = [

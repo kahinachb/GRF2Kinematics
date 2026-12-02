@@ -5,7 +5,7 @@ with the RMSE and CC of each DoF in its panel title. Uses the predictions saved 
 training (results_fm_causal_bilateral/loso_<subject>/window_<W>/predictions_<Subject>_real.npz),
 so no inference is rerun.
 
-Usage: python plot_loso_real_dof.py [--subject Jeremy] [--window 100]
+Usage: python visualization/plot_loso_real_dof.py [--subject Jeremy] [--window 100]
        (no --subject: a held-out subject is drawn at random)
 """
 import argparse

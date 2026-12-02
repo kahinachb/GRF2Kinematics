@@ -19,7 +19,7 @@ grfm_left_origin_world, grfm_right_origin_world, wrench_measured_world,
 p_left_world, p_right_world, time_s, source_frame_index, calibration_interval_s,
 diagnostic_start_s, q_columns_json, dt, subject, trial.
 
-Usage: python prepare_real_references_all.py [--out DATA/GRF2Kine_real_refs_all]
+Usage: python process_data/prepare_real_references_all.py [--out DATA/GRF2Kine_real_refs_all]
 """
 import argparse
 import json

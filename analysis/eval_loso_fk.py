@@ -13,7 +13,7 @@ For each held-out subject, on its full real trial (predictions saved at the end 
 
 Writes results_fm_causal_bilateral/loso_tables/fk_errors.csv and joint_limits.csv.
 
-Usage: python eval_loso_fk.py [--window 100]
+Usage: python analysis/eval_loso_fk.py [--window 100]
 """
 import argparse
 import sys
@@ -23,8 +23,8 @@ import numpy as np
 import pandas as pd
 import pinocchio as pin
 
-REPO = Path(__file__).resolve().parent
-sys.path.insert(0, str(REPO / "visualization"))
+REPO = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(REPO), str(REPO / "visualization")]
 from viz_loso_pred import load  # noqa: E402
 from viz_synth_bilateral import FZ_MIN, URDF_DIR, load_model, normalize_quat  # noqa: E402
 

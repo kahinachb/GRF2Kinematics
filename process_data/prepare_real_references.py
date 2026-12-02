@@ -10,7 +10,7 @@ Champs: q, grfm_left_world, grfm_right_world (moments au point pied),
 grfm_left_origin_world, grfm_right_origin_world (moments a l'origine monde),
 wrench_measured_world, q_columns_json, dt, subject, trial.
 
-Usage: python prepare_real_references.py [--out DATA/GRF2Kine_real_refs]
+Usage: python process_data/prepare_real_references.py [--out DATA/GRF2Kine_real_refs]
 """
 import argparse
 from pathlib import Path

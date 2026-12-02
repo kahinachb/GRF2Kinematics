@@ -1,11 +1,108 @@
 # GRF2Kinematics
-The goal of this projet is to estimate joint angles using 6D reaction forces and moment and diffusion models. First, using a toy example (2dofs) and then using lower limb human model.
-## Dataset synthetique bilateral (GRF2Kinematics_Christine_Jovana_1000)
 
-1. `python prepare_real_references.py` : extrait les essais reels (Christine Trial110,
-   Jovana Trial111) des anciens datasets vers `DATA/GRF2Kine_real_refs/`.
-2. `python check_bilateral_synth.py` : integrite du dataset, comparaison synth/reel, Ridge.
-3. `bash slurm/run_fm_causal_bilateral.sh [christine|jovana|both|all]` : FM causal
-   (`train_fm_causal_bilateral.py`), entraine sur le synthetique, selectionne sur la
-   validation synthetique, evalue sur le test synthetique et sur l'essai reel
-   (complet, 2e moitie, dernier tiers). Resultats dans `results_fm_causal_bilateral/<nom>/summary.csv`.
+Estimer les angles articulaires du corps entier (29 DDL) à partir des seules forces et moments de réaction au sol
+(GRFM, 6D sous chaque pied), avec des modèles génératifs conditionnés par les GRFM.
+
+Approche actuelle : **Flow Matching causal** (Transformer sur les W dernières frames de GRFM → angles à l'instant t),
+entraîné sur un dataset synthétique de squats à 7 sujets, évalué en leave-one-subject-out (LOSO) sur l'essai réel
+du sujet tenu à l'écart. Une **IK post-hoc** reconstruit ensuite le corps complet dans l'espace (bassin compris), sans
+cinématique de référence du sujet testé.
+
+Tous les scripts se lancent **depuis la racine du repo**.
+
+## Organisation
+
+```
+train_*.py, loso_ridge.py   entraînements (FM causal, baselines Ridge)
+process_data/               préparation et contrôle des données (c3d, npy, références réelles, checks)
+analysis/                   évaluation et post-traitement des modèles entraînés (cinématique directe, IK, tableaux)
+visualization/              visualisation meshcat et figures
+slurm/                      lancement des trainings (pfcalcul, Jean Zay)
+utils/                      modules partagés (modèle Pinocchio, algèbre, diffusion)
+Train_lower/                historique : modèles membres inférieurs (LSTM, diffusion, FM)
+toy_example/                historique : robot 2 DDL
+archive/                    scripts obsolètes (diffusion / FM sur fenêtres "step2motion", FM tokenisé)
+```
+
+Entraînements à la racine :
+
+| Script | Rôle |
+|---|---|
+| `train_fm_causal_bilateral.py` | **FM causal actuel**, dataset bilatéral 7 sujets, modes `--subjects` et `--test-subject` (LOSO), option `--predict-pelvis` |
+| `train_fm_causal_windows_christine_npz.py` | FM causal d'origine (Christine) ; définit le modèle `CausalFlowModel` réutilisé par les autres |
+| `train_fm_causal_windows_jovana.py` | même FM causal sur le dataset Jovana |
+| `train_linear_christine_npz.py` | baseline Ridge ; définit `JOINT_NAMES`, `NPZ_TO_CANONICAL`, chargement des NPZ (importé partout) |
+| `train_linear_windows_christine_npz.py` | Ridge avec plusieurs fenêtres causales |
+| `train_linear_real_grfm2joints.py` | Ridge sur les squats réels (Vinc), LOSO |
+| `loso_ridge.py` | baseline Ridge LOSO sur le dataset 7 sujets |
+
+## Données
+
+Dans `DATA/` (non suivi par git) :
+
+- `DATA/GRF2Kinematics_AllSubjects_3500_complete/GRF2Kinematics_bilateral/` : dataset synthétique 7 sujets
+  (Christine, Jovana, Jeremy, Maria, Serge, Subject1, Vincent), variantes `train` / `validation` / `test`.
+- `DATA/GRF2Kine_real_refs_all/` : essais réels de référence (q et GRFM mesurées), produits par
+  `process_data/prepare_real_references_all.py`.
+
+Sur pfcalcul, les mêmes dossiers sont dans `/pfcalcul/datasets/GRF2Kine` (vus comme `/datasets/GRF2Kine` dans les jobs).
+
+## Pipeline actuel
+
+### 1. Données
+
+```bash
+python process_data/prepare_real_references_all.py        # essais réels -> DATA/GRF2Kine_real_refs_all
+python process_data/check_bilateral_synth.py --help       # intégrité du synthétique, comparaison synth / réel
+python visualization/viz_synth_bilateral.py --subject Christine --variant 0   # une variante vs l'essai réel
+```
+
+### 2. Entraînement (pfcalcul)
+
+```bash
+sh slurm/submit_fm_causal_loso.sh --gpu 1                  # LOSO : un job par sujet test, W=100
+PELVIS=1 sh slurm/submit_fm_causal_loso.sh --gpu 1         # idem + hauteur et inclinaison du bassin
+TEST_SUBJECTS="Maria Vincent" sh slurm/submit_fm_causal_loso.sh --gpu 1
+```
+
+Résultats dans `results_fm_causal_bilateral/loso_<sujet>/` (ou `loso_pelvis_<sujet>/`) : `summary.csv`, métriques par
+DDL et prédictions sur l'essai réel (`window_100/predictions_<Sujet>_real.npz`).
+
+Baseline : `python loso_ridge.py`.
+
+### 3. Analyse
+
+```bash
+python analysis/make_loso_tables.py        # tableaux RMSE / CC par DDL et par fold -> loso_tables/
+python analysis/eval_loso_fk.py            # erreurs cartésiennes (pieds, mains), pénétration du sol, butées
+python analysis/ik_posthoc.py --feet-from-grfm   # IK post-hoc sans cinématique de référence (voir plus bas)
+```
+
+**IK post-hoc** (`analysis/ik_posthoc.py`). Le FM ne prédit que les angles ; l'IK estime à chaque frame, de façon
+causale, la configuration complète (bassin 6 DDL + 29 angles) en minimisant :
+
+- l'écart des deux pieds à leur pose au sol (pieds supposés fixes pendant le squat) ;
+- l'écart entre la projection du centre de masse et le CoP mesuré (équilibre quasi-statique) ;
+- l'écart des angles à la prédiction du FM.
+
+Avec `--feet-from-grfm`, la pose des pieds est estimée à partir des GRFM de la première seconde : CoP de chaque
+pied, direction avant perpendiculaire à la ligne entre les deux CoP, et paramètres moyens (ouverture du pied,
+décalage CoP → pied, hauteur et inclinaison du pied) mesurés sur les 6 autres sujets. Sans cette option, la pose
+des pieds vient de la mocap de la première seconde. `--pelvis` lance l'IK sur les modèles `loso_pelvis`.
+Sorties : `loso_tables/ik_posthoc*.csv` et `loso_<sujet>/window_100/ik_<variante>*.npz`.
+
+### 4. Visualisation
+
+```bash
+python visualization/viz_loso_pred.py --subject Jeremy                           # angles prédits, bassin de la référence
+python visualization/viz_loso_pred.py --subject Serge --pelvis                   # bassin prédit par le modèle
+python visualization/viz_loso_pred.py --subject Maria --ik feet_com --grfm-feet  # après IK, pieds estimés des GRFM
+python visualization/plot_loso_real_dof.py --subject Jeremy                      # courbes par DDL
+```
+
+Référence en gris foncé (avec CoP et forces), prédiction en bleu.
+
+## Archive
+
+Les scripts de `archive/` ne sont plus maintenus. Ils importent `utils` et les modules de la racine : les lancer avec
+`PYTHONPATH=. python archive/<script>.py`.

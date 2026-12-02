@@ -11,7 +11,7 @@
 
 Les essais reels viennent de prepare_real_references.py.
 
-Usage: python check_bilateral_synth.py [--data-root ...] [--real-root ...] [--subjects Christine Jovana]
+Usage: python process_data/check_bilateral_synth.py [--data-root ...] [--real-root ...] [--subjects Christine Jovana]
 """
 import argparse, csv, json
 from pathlib import Path

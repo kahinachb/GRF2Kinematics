@@ -41,7 +41,7 @@ frame starts from a pelvis placed above the CoPs (see initial_pose). Outputs get
 Writes results_fm_causal_bilateral/loso_tables/ik_posthoc.csv and the IK trajectories to
 results_fm_causal_bilateral/loso_<subject>/window_<W>/ik_<variant>.npz (for viz_loso_pred.py --ik).
 
-Usage: python ik_posthoc.py [--sigma-prior-deg 5] [--sigma-com-cm 1] [--subjects Jeremy ...]
+Usage: python analysis/ik_posthoc.py [--sigma-prior-deg 5] [--sigma-com-cm 1] [--subjects Jeremy ...]
 """
 import argparse
 import sys
@@ -52,8 +52,8 @@ import numpy as np
 import pandas as pd
 import pinocchio as pin
 
-REPO = Path(__file__).resolve().parent
-sys.path.insert(0, str(REPO / "visualization"))
+REPO = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(REPO), str(REPO / "visualization")]
 from eval_loso_fk import POINTS, SOLE, anchor_base, contact_flags, fk, frame_ids  # noqa: E402
 from train_linear_christine_npz import NPZ_TO_CANONICAL  # noqa: E402
 from viz_loso_pred import RESULTS, load, pelvis_from_prediction  # noqa: E402

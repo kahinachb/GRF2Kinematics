@@ -10,13 +10,17 @@ reelles, puis on entraine des Ridge sous plusieurs variantes d'entree:
 * entrees reelles re-normalisees sur les stats synthetiques;
 * "oracle": Ridge entraine sur la 1re moitie de l'essai reel, teste sur la 2e.
 
-Usage: python sim2real_linear_tests.py [--n-train 120]
+Usage: python analysis/sim2real_linear_tests.py [--n-train 120]
 """
 import argparse
 from pathlib import Path
 
 import numpy as np
 
+import sys  # noqa: E402
+from pathlib import Path as _Path  # noqa: E402
+_REPO = _Path(__file__).resolve().parents[1]  # racine du repo (modules train_*, utils)
+sys.path[:0] = [str(_REPO), str(_REPO / "visualization")]
 from train_linear_christine_npz import (JOINT_NAMES, discover_variant_files,
                                         load_pair, split_files)
 

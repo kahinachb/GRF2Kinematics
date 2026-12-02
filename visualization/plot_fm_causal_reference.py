@@ -9,6 +9,10 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
+import sys  # noqa: E402
+from pathlib import Path as _Path  # noqa: E402
+_REPO = _Path(__file__).resolve().parents[1]  # racine du repo (modules train_*, utils)
+sys.path[:0] = [str(_REPO), str(_REPO / "visualization")]
 import train_fm_causal_windows_christine_npz as fm
 from train_linear_christine_npz import (JOINT_NAMES, load_pair, split_files,
                                         correlation_columns, discover_variant_files)

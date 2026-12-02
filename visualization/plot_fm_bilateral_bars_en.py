@@ -6,7 +6,7 @@ For each subject (Christine, Jovana): per-DOF RMSE (deg) and Pearson CC for
 each evaluated on the real trial and on the 75 held-out synthetic test variants.
 The window W of each model is the one with the lowest synthetic validation loss.
 
-Usage: python plot_fm_bilateral_bars_en.py [--results results_fm_causal_bilateral]
+Usage: python visualization/plot_fm_bilateral_bars_en.py [--results results_fm_causal_bilateral]
 """
 import argparse
 from pathlib import Path
@@ -16,6 +16,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+import sys  # noqa: E402
+from pathlib import Path as _Path  # noqa: E402
+_REPO = _Path(__file__).resolve().parents[1]  # racine du repo (modules train_*, utils)
+sys.path[:0] = [str(_REPO), str(_REPO / "visualization")]
 from plot_fm_bilateral_per_dof import best_window, read_per_dof
 from train_linear_christine_npz import JOINT_NAMES
 

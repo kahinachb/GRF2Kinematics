@@ -11,7 +11,7 @@ Ancien: DATA/Christine_synthetic, DATA/Jovana_root_so3_lumbar10 (split 70/15/15,
 Nouveau: GRF2Kinematics_bilateral (variant_splits.csv).
 Reel: DATA/GRF2Kine_real_refs (prepare_real_references.py).
 
-Usage: python plot_ridge_old_vs_new_synth.py [--out results_ridge_bilateral]
+Usage: python visualization/plot_ridge_old_vs_new_synth.py [--out results_ridge_bilateral]
 """
 import argparse
 import csv
@@ -23,6 +23,10 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+import sys  # noqa: E402
+from pathlib import Path as _Path  # noqa: E402
+_REPO = _Path(__file__).resolve().parents[1]  # racine du repo (modules train_*, utils)
+sys.path[:0] = [str(_REPO), str(_REPO / "visualization")]
 from train_linear_christine_npz import (JOINT_NAMES, NPZ_TO_CANONICAL, discover_variant_files,
                                         load_pair, split_files)
 

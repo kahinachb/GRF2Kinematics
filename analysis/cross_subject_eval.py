@@ -5,7 +5,7 @@ variants) and the Jovana model on Christine. The other subject's real trial was
 never used to calibrate the generator of the training subject, so the real
 score here is free of calibration leakage.
 
-Usage: python cross_subject_eval.py [--results results_fm_causal_bilateral] [--n-synth 5]
+Usage: python analysis/cross_subject_eval.py [--results results_fm_causal_bilateral] [--n-synth 5]
 """
 import argparse
 import csv
@@ -14,6 +14,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
+import sys  # noqa: E402
+from pathlib import Path as _Path  # noqa: E402
+_REPO = _Path(__file__).resolve().parents[1]  # racine du repo (modules train_*, utils)
+sys.path[:0] = [str(_REPO), str(_REPO / "visualization")]
 from plot_fm_bilateral_per_dof import best_window
 from train_fm_causal_bilateral import Frames, metrics, predict, to_xy, load_real
 from train_fm_causal_windows_christine_npz import CausalFlowModel

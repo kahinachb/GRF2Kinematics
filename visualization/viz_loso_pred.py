@@ -39,7 +39,7 @@ from pathlib import Path
 import meshcat
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / "analysis")]
 from train_linear_christine_npz import NPZ_TO_CANONICAL  # noqa: E402
 from viz_synth_bilateral import REAL, URDF_DIR, Scene, load_model, normalize_quat  # noqa: E402
 
@@ -128,7 +128,7 @@ def main():
     if args.ik:
         ik_path = pred_path.parent / f"ik_{args.ik}{'_grfmfeet' if args.grfm_feet else ''}.npz"
         if not ik_path.exists():
-            raise FileNotFoundError(f"{ik_path}: lancer d'abord python ik_posthoc.py"
+            raise FileNotFoundError(f"{ik_path}: lancer d'abord python analysis/ik_posthoc.py"
                                     + (" --pelvis" if args.pelvis else "")
                                     + (" --feet-from-grfm" if args.grfm_feet else ""))
         with np.load(ik_path) as z:

@@ -9,7 +9,7 @@ and writes to <results>/loso_tables/:
 
 Means: legs (12 DoF), upper body (17 DoF), all 29 DoF. Mean CC = mean of the per-DoF CCs.
 
-Usage: python make_loso_tables.py [--results results_fm_causal_bilateral] [--window 100]
+Usage: python analysis/make_loso_tables.py [--results results_fm_causal_bilateral] [--window 100]
 """
 import argparse
 from pathlib import Path
