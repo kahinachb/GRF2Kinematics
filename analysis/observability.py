@@ -13,7 +13,9 @@ Pour chaque sujet, sur son essai reel (DATA/GRF2Kine_real_refs_all) :
                 restreintes a la meme 2e moitie.
 
 Critere (decide, voir GLOSSARY.md « DDL observable ») : un DDL est observable si, sur au moins --min-subjects
-sujets, RMSE oracle < --ratio x RMSE constante ET CC oracle > --min-cc.
+sujets, RMSE oracle < --ratio x RMSE constante ET CC oracle > --min-cc. Les deux cotes d'une articulation
+(R*/L*) sont traites ensemble : pour chaque sujet, on teste la moyenne du ratio et du CC des deux cotes, et la
+paire recoit un seul statut (un squat est symetrique ; une difference G/D autour du seuil est du bruit).
 
 Ce critere ne depend que des donnees, pas du FM. Il est optimiste (meme essai, squats repetes) : un DDL qui
 echoue meme a cet oracle n'est pas predictible a partir des GRFM, quelle que soit la recette d'entrainement.
@@ -104,8 +106,16 @@ def subject_rows(s, args):
         std_ref_deg=np.degrees(y_te.std(0)), lam_oracle=lam))
 
 
+def joint_key(dof):
+    """Nom commun aux deux cotes (Rknee_flex_ext, Lknee_flex_ext -> knee_flex_ext) ; inchange si pas de paire."""
+    other = {"R": "L", "L": "R"}.get(dof[0], "") + dof[1:]
+    return dof[1:] if other in JOINT_NAMES else dof
+
+
 def summarize(df, args):
-    df = df.assign(passes=(df.ratio < args.ratio) & (df.cc_oracle > args.min_cc))
+    df = df.assign(joint=df.dof.map(joint_key))
+    pair = df.groupby(["subject", "joint"])[["ratio", "cc_oracle"]].transform("mean")
+    df = df.assign(passes=(pair.ratio < args.ratio) & (pair.cc_oracle > args.min_cc))
     g = df.groupby("dof", sort=False)
     out = pd.DataFrame({
         "n_pass": g.passes.sum(),
@@ -184,7 +194,8 @@ Script: `analysis/observability.py`. For each subject, on its real trial:
   restricted to the same 2nd half.
 
 **Criterion**: a DoF is observable if, on at least {args.min_subjects} of {len(SUBJECTS)} subjects,
-RMSE oracle < {args.ratio} × RMSE const **and** CC oracle > {args.min_cc}.
+RMSE oracle < {args.ratio} × RMSE const **and** CC oracle > {args.min_cc}. Left and right sides of a joint are tested
+together (per subject, mean ratio and mean CC of both sides) and share one status.
 
 The oracle is optimistic (same trial, repeated squats): a DoF that fails even this oracle cannot be predicted from
 the GRFM, whatever the training recipe.
