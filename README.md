@@ -83,6 +83,18 @@ Baselines :
 
 ### 3. Analyse
 
+**Après chaque entraînement**, lancer l'analyse standard du run : tables RMSE / CC par région (bas du corps, haut du
+corps, 29 DDL ; synth et réel), pires et meilleurs DDL par région, tables par sujet et par DDL, et figures par DDL
+(bas et haut du corps) sur l'essai réel des 7 sujets.
+
+```bash
+python analysis/run_report.py --tag loso_mixed --label "trained on the 50/50 mix"     # -> loso_mixed_tables/run_summary.md
+python analysis/run_report.py --results results/lstm_bilateral --tag loso_bilstm --window 40 --label "Bi-LSTM-MLP"
+python visualization/viz_loso_pred.py --subject Christine --tag loso_mixed            # meshcat : prédiction vs référence
+```
+
+Autres analyses :
+
 ```bash
 python analysis/make_loso_tables.py        # tableaux RMSE / CC par DDL et par fold -> loso_tables/
 python analysis/make_loso_tables.py --results results/lstm_bilateral --window 40 --tag loso_bilstm   # idem, Bi-LSTM

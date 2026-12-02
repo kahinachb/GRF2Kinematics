@@ -18,6 +18,8 @@ Les predictions viennent de l'evaluation finale du fold LOSO:
 
 Exemples (depuis la racine du repo, env lstm_env):
     python visualization/viz_loso_pred.py --subject Christine
+    python visualization/viz_loso_pred.py --subject Christine --tag loso_mixed   # run entraine sur le melange
+    python visualization/viz_loso_pred.py --subject Christine --tag loso_bilstm --results results/lstm_bilateral --window 40
     python visualization/viz_loso_pred.py --subject Jeremy --shift 0.8      # cote a cote
     python visualization/viz_loso_pred.py --subject Jeremy --anchor-feet    # pieds recales
     python visualization/viz_loso_pred.py --subject Jeremy --ik feet_com    # bassin estime par IK (ik_posthoc.py)
@@ -69,9 +71,9 @@ def pelvis_from_prediction(q_ref, pelvis_pred):
     return q
 
 
-def load(subject, window, pelvis=False, tag=None):
+def load(subject, window, pelvis=False, tag=None, results=None):
     tag = tag or ("loso_pelvis" if pelvis else "loso")
-    pred_path = RESULTS / f"{tag}_{subject.lower()}" / f"window_{window}" / f"predictions_{subject}_real.npz"
+    pred_path = (results or RESULTS) / f"{tag}_{subject.lower()}" / f"window_{window}" / f"predictions_{subject}_real.npz"
     ref_path, = sorted(REAL_REFS.glob(f"{subject}_*_reference.npz"))
     with np.load(pred_path) as p, np.load(ref_path) as r:
         frames = p["frames"]
@@ -115,13 +117,16 @@ def main():
     ap.add_argument("--force-scale", type=float, default=0.001, help="m par N pour les fleches")
     ap.add_argument("--loop", action="store_true")
     ap.add_argument("--no-open", action="store_true")
+    ap.add_argument("--tag", default=None, help="run lu : <tag>_<sujet> (ex. loso_mixed, loso_bilstm)")
+    ap.add_argument("--results", type=Path, default=None,
+                    help="dossier des runs (defaut results/fm_causal_bilateral ; ex. results/lstm_bilateral)")
     args = ap.parse_args()
 
     if args.grfm_feet and not args.ik:
         ap.error("--grfm-feet s'utilise avec --ik")
     if args.pelvis and args.anchor_feet:
         ap.error("--pelvis est incompatible avec --anchor-feet (il remplace le bassin)")
-    pred_path, ref_path, frames, q_ref, q_pred, ref, dt = load(args.subject, args.window, args.pelvis)
+    pred_path, ref_path, frames, q_ref, q_pred, ref, dt = load(args.subject, args.window, args.pelvis, args.tag, args.results)
     model, collision, visual = load_model(URDF_DIR / f"{args.subject}_scaled.urdf")
     assert model.nq == q_ref.shape[1], f"nq modele {model.nq} != q {q_ref.shape[1]}"
     q_ref, q_pred = normalize_quat(q_ref), normalize_quat(q_pred)
