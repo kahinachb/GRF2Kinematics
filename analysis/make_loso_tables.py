@@ -9,7 +9,8 @@ and writes to <results>/loso_tables/:
 
 Means: legs (12 DoF), upper body (17 DoF), all 29 DoF. Mean CC = mean of the per-DoF CCs.
 
-Usage: python analysis/make_loso_tables.py [--results results/fm_causal_bilateral] [--window 100]
+Usage: python analysis/make_loso_tables.py [--results results/fm_causal_bilateral] [--window 100] [--tag loso]
+       python analysis/make_loso_tables.py --results results/lstm_bilateral --window 40 --tag loso_bilstm
 """
 import argparse
 from pathlib import Path
@@ -25,10 +26,10 @@ GROUPS = {"mean legs (12)": slice(0, 12), "mean upper body (17)": slice(12, 29),
 MEAN_COL = "mean over folds"
 
 
-def load(results, window):
+def load(results, window, tag="loso"):
     rows = []
     for s in SUBJECTS:
-        d = results / f"loso_{s.lower()}" / f"window_{window}"
+        d = results / f"{tag}_{s.lower()}" / f"window_{window}"
         for dom, lab in DOMAINS.items():
             f = d / f"metrics_per_dof_{s}_{dom}.csv"
             if not f.exists():
@@ -63,10 +64,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--results", type=Path, default=FM_BILATERAL)
     ap.add_argument("--window", type=int, default=100)
+    ap.add_argument("--tag", default="loso", help="dossiers <tag>_<sujet> (ex. loso_bilstm dans results/lstm_bilateral)")
     args = ap.parse_args()
-    out = args.results / "loso_tables"; out.mkdir(parents=True, exist_ok=True)
+    out = args.results / ("loso_tables" if args.tag == "loso" else f"{args.tag}_tables"); out.mkdir(parents=True, exist_ok=True)
 
-    long = load(args.results, args.window)
+    long = load(args.results, args.window, args.tag)
     long.to_csv(out / "loso_per_dof.csv", index=False)
     dofs = list(dict.fromkeys(long["dof"]))
     folds = [s for s in SUBJECTS if s in set(long["fold"])]

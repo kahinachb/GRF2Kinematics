@@ -36,4 +36,5 @@ REAL_FEET_VINC = REPO / "processed_data_feet_Vinc"         # squats reels Vinc, 
 RESULTS = REPO / "results"
 FM_BILATERAL = RESULTS / "fm_causal_bilateral"  # FM causal bilateral (train_fm_causal_bilateral.py, LOSO, IK)
 RIDGE_BILATERAL = RESULTS / "ridge_bilateral"   # baselines Ridge sur le dataset bilateral
+LSTM_BILATERAL = RESULTS / "lstm_bilateral"     # baselines (Bi-)LSTM-MLP (train_lstm_bilateral.py)
 ARCHIVE = RESULTS / "archive"                   # resultats des anciennes experiences

@@ -73,12 +73,21 @@ TEST_SUBJECTS="Maria Vincent" sh slurm/submit_fm_causal_loso.sh --gpu 1
 Résultats dans `results/fm_causal_bilateral/loso_<sujet>/` (ou `loso_pelvis_<sujet>/`) : `summary.csv`, métriques par
 DDL et prédictions sur l'essai réel (`window_100/predictions_<Sujet>_real.npz`).
 
-Baseline : `python loso_ridge.py`.
+Baselines :
+
+- Ridge : `python loso_ridge.py` ;
+- Bi-LSTM-MLP de Chalabi et al. 2024, même protocole LOSO que le FM : `sh slurm/submit_lstm_loso.sh --gpu 1`
+  (`ARCH=lstm`, `ANTHRO=0`, `WINDOWS="40 100"` en option). Résultats dans `results/lstm_bilateral/loso_bilstm_<sujet>/`.
+  Il faut aussi l'anthropométrie sur pfcalcul :
+  `rsync -a --include='*/' --include='*/*.yaml' --exclude='*' DATA/Vinc/ <pfcalcul>:/pfcalcul/datasets/GRF2Kine/Vinc/`.
 
 ### 3. Analyse
 
 ```bash
 python analysis/make_loso_tables.py        # tableaux RMSE / CC par DDL et par fold -> loso_tables/
+python analysis/make_loso_tables.py --results results/lstm_bilateral --window 40 --tag loso_bilstm   # idem, Bi-LSTM
+python analysis/compare_loso_runs.py --runs loso loso_mixed     # deux runs côte à côte : RMSE jambes et genou D
+python analysis/compare_loso_runs.py --runs loso loso_bilstm --results-b results/lstm_bilateral --window 100 40
 python analysis/observability.py         # DDL observables : oracle Ridge reel vs posture constante vs FM
 python analysis/fm_multisample.py       # FM LOSO : moyenne de N tirages par frame (RMSE, rugosite), sans reentrainer
 python analysis/error_decomposition.py   # FM LOSO : erreur = biais constant + partie variable (diagnostic, 7 sujets)
