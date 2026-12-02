@@ -5,6 +5,8 @@
 #   TEST_SUBJECTS="Maria Vincent" sh slurm/submit_fm_causal_loso.sh --gpu 1    # seulement ces sujets
 #   WINDOWS="1 50 100" sh slurm/submit_fm_causal_loso.sh --gpu 1               # plusieurs fenetres par job
 #   PELVIS=1 sh slurm/submit_fm_causal_loso.sh --gpu 1                         # predit aussi hauteur + inclinaison du bassin
+#   SYNTH=/datasets/GRF2Kine/GRF2Kinematics_AllSubjects_3500_DepthSpeed_v2/GRF2Kinematics_mixed \
+#     RUN_TAG=loso_mixed sh slurm/submit_fm_causal_loso.sh --gpu 1             # autre dataset, resultats dans loso_mixed_<sujet>/
 #
 # Donnees attendues (rsync vers /pfcalcul/datasets/GRF2Kine, vues comme /datasets/GRF2Kine dans le job):
 #   /datasets/GRF2Kine/GRF2Kinematics_AllSubjects_3500_complete/GRF2Kinematics_bilateral
@@ -23,13 +25,15 @@ GPU_REQUIRED=true
 . /pfcalcul/tools/sbatchHelpers5.sh
 
 DATA=/datasets/GRF2Kine
-SYNTH=$DATA/GRF2Kinematics_AllSubjects_3500_complete/GRF2Kinematics_bilateral
+SYNTH=${SYNTH:-$DATA/GRF2Kinematics_AllSubjects_3500_complete/GRF2Kinematics_bilateral}
 REAL=$DATA/GRF2Kine_real_refs_all
 echo "repo: $REPO"
 TEST_SUBJECTS=${TEST_SUBJECTS:-"Christine Jovana Jeremy Maria Serge Subject1 Vincent"}
 WINDOWS=${WINDOWS:-"100"}
 PELVIS=${PELVIS:-0}
 if [ "$PELVIS" = "1" ]; then TAG="loso_pelvis"; EXTRA="--predict-pelvis"; else TAG="loso"; EXTRA=""; fi
+TAG=${RUN_TAG:-$TAG}
+echo "donnees synthetiques: $SYNTH -> results/fm_causal_bilateral/${TAG}_<sujet>/"
 
 for subject in $TEST_SUBJECTS; do
     name=$(echo "$subject" | tr '[:upper:]' '[:lower:]')
