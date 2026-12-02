@@ -87,6 +87,7 @@ Baselines :
 python analysis/make_loso_tables.py        # tableaux RMSE / CC par DDL et par fold -> loso_tables/
 python analysis/make_loso_tables.py --results results/lstm_bilateral --window 40 --tag loso_bilstm   # idem, Bi-LSTM
 python analysis/compare_loso_runs.py --runs loso loso_mixed     # deux runs côte à côte : RMSE jambes et genou D
+python analysis/compare_loso_runs_detailed.py --runs loso loso_mixed --labels original mix   # toutes les analyses du rapport LOSO, deux runs
 python analysis/compare_loso_runs.py --runs loso loso_bilstm --results-b results/lstm_bilateral --window 100 40
 python analysis/observability.py         # DDL observables : oracle Ridge reel vs posture constante vs FM
 python analysis/fm_multisample.py       # FM LOSO : moyenne de N tirages par frame (RMSE, rugosite), sans reentrainer

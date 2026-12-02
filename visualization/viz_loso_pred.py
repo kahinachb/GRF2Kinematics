@@ -69,8 +69,8 @@ def pelvis_from_prediction(q_ref, pelvis_pred):
     return q
 
 
-def load(subject, window, pelvis=False):
-    tag = "loso_pelvis" if pelvis else "loso"
+def load(subject, window, pelvis=False, tag=None):
+    tag = tag or ("loso_pelvis" if pelvis else "loso")
     pred_path = RESULTS / f"{tag}_{subject.lower()}" / f"window_{window}" / f"predictions_{subject}_real.npz"
     ref_path, = sorted(REAL_REFS.glob(f"{subject}_*_reference.npz"))
     with np.load(pred_path) as p, np.load(ref_path) as r:

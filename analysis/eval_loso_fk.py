@@ -13,7 +13,7 @@ For each held-out subject, on its full real trial (predictions saved at the end 
 
 Writes results/fm_causal_bilateral/loso_tables/fk_errors.csv and joint_limits.csv.
 
-Usage: python analysis/eval_loso_fk.py [--window 100]
+Usage: python analysis/eval_loso_fk.py [--window 100] [--tag loso_mixed]
 """
 import argparse
 import sys
@@ -98,11 +98,14 @@ def contact_flags(ref):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--window", type=int, default=100)
-    ap.add_argument("--out", type=Path, default=FM_BILATERAL / "loso_tables")
+    ap.add_argument("--tag", default="loso", help="run lu : <tag>_<sujet> (ex. loso_mixed)")
+    ap.add_argument("--out", type=Path, default=None, help="defaut : loso_tables/ (loso) ou <tag>_tables/")
     args = ap.parse_args()
+    if args.out is None:
+        args.out = FM_BILATERAL / ("loso_tables" if args.tag == "loso" else f"{args.tag}_tables")
     rows, lim_rows = [], []
     for s in SUBJECTS:
-        _, _, frames, q_ref, q_pred, ref, _ = load(s, args.window)
+        _, _, frames, q_ref, q_pred, ref, _ = load(s, args.window, tag=args.tag)
         q_ref, q_pred = normalize_quat(q_ref), normalize_quat(q_pred)
         model, _, _ = load_model(URDF_DIR / f"{s}_scaled.urdf")
         data = model.createData()
