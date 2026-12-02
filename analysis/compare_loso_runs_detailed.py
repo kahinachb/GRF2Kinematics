@@ -48,8 +48,20 @@ def md(df, fmt="{:.2f}", index=True):
     return "\n".join(out)
 
 
+RUNS = {}  # tag -> (dossier des runs, fenetre), rempli dans main
+
+
+def fold_dir(tag, s):
+    root, w = RUNS[tag]
+    return root / f"{tag}_{s.lower()}"
+
+
+def win_dir(tag, s):
+    return fold_dir(tag, s) / f"window_{RUNS[tag][1]}"
+
+
 def per_dof(results, tag, s, dom):
-    return pd.read_csv(results / f"{tag}_{s.lower()}" / "window_100" / f"metrics_per_dof_{s}_{dom}.csv")
+    return pd.read_csv(win_dir(tag, s) / f"metrics_per_dof_{s}_{dom}.csv")
 
 
 def groups(names):
@@ -58,7 +70,7 @@ def groups(names):
 
 
 def preds(results, tag, s):
-    z = np.load(results / f"{tag}_{s.lower()}" / "window_100" / f"predictions_{s}_real.npz")
+    z = np.load(win_dir(tag, s) / f"predictions_{s}_real.npz")
     return list(z["joint_names"]), np.degrees(z["q_ref"]), np.degrees(z["q_pred"]), z["frames"]
 
 
@@ -75,13 +87,18 @@ def main():
     ap.add_argument("--runs", nargs=2, default=["loso", "loso_mixed"])
     ap.add_argument("--labels", nargs=2, default=None)
     ap.add_argument("--real-root", type=Path, default=REAL_REFS)
+    ap.add_argument("--results-b", type=Path, default=None, help="dossier du 2e run s'il differe (ex. results/lstm_bilateral)")
+    ap.add_argument("--window", type=int, nargs="+", default=[100], help="une fenetre, ou une par run")
     ap.add_argument("--mixed-splits", type=Path, default=None,
                     help="dossier du dataset mixte (variant_splits.csv) pour l'analyse 11")
     args = ap.parse_args()
     A, B = args.runs
     la, lb = args.labels or args.runs
     R = args.results
-    tables = R / (f"{B}_tables" if B != "loso" else "loso_tables")
+    wins = args.window * 2 if len(args.window) == 1 else args.window
+    RUNS[A] = (R, wins[0]); RUNS[B] = (args.results_b or R, wins[1])
+    RB = RUNS[B][0]
+    tables = RB / (f"{B}_tables" if B != "loso" else "loso_tables")
     tables.mkdir(parents=True, exist_ok=True)
     doc = [f"# Detailed comparison: {la} (`{A}`) vs {lb} (`{B}`)", "",
            "Real trial of the held-out subject, from frame 199, one sample per frame, unless stated otherwise.", ""]
@@ -91,8 +108,8 @@ def main():
     for s in SUBJECTS:
         r = {"held-out": s}
         for tag, lab in ((A, la), (B, lb)):
-            h = pd.read_csv(R / f"{tag}_{s.lower()}" / "window_100" / "history.csv")
-            sm = pd.read_csv(R / f"{tag}_{s.lower()}" / "summary.csv")
+            h = pd.read_csv(win_dir(tag, s) / "history.csv")
+            sm = pd.read_csv(fold_dir(tag, s) / "summary.csv")
             r[f"best epoch, {lab}"] = str(int(sm.best_epoch.iloc[0]))
             r[f"val loss, {lab}"] = h.val_loss.min()
             r[f"train loss (last), {lab}"] = h.train_loss.iloc[-1]
@@ -177,7 +194,7 @@ def main():
         for tag, lab in ((A, la), (B, lb)):
             seen = []
             for o in SUBJECTS:
-                sm = pd.read_csv(R / f"{tag}_{o.lower()}" / "summary.csv")
+                sm = pd.read_csv(fold_dir(tag, o) / "summary.csv")
                 x = sm[(sm.subject == s) & (sm.domain == "real_2nd_half")].iloc[0]
                 (seen.append(x.rmse_legs) if o != s else r.__setitem__(f"unseen, {lab}", x.rmse_legs))
             r[f"seen, {lab}"] = np.mean(seen)
@@ -223,11 +240,12 @@ def main():
                                  knee_lag_ms=lag_slope(ref[:, k], pred[:, k])[0],
                                  knee_slope=lag_slope(ref[:, k], pred[:, k])[1]))
     b = pd.DataFrame(rows_base).groupby(["group", "run"])[["fm", "const"]].mean().unstack("run")
-    b.columns = [f"{'FM' if a == 'fm' else 'constant mean posture'}, {r}" for a, r in b.columns]
+    b.columns = [f"{'model' if a == 'fm' else 'constant mean posture'}, {r}" for a, r in b.columns]
     b = b.loc[:, ~b.columns.duplicated()].reindex(list(G))
-    b = b[[f"FM, {la}", f"FM, {lb}", f"constant mean posture, {la}"]]
+    b = b[[f"model, {la}", f"model, {lb}", f"constant mean posture, {la}"]]
+    b = b.rename(columns={f"model, {la}": la, f"model, {lb}": lb})
     b = b.rename(columns={f"constant mean posture, {la}": "constant mean posture"})
-    doc += ["## 6. FM vs constant mean posture (RMSE, real trial)", "",
+    doc += ["## 6. Model vs constant mean posture (RMSE, real trial)", "",
             "Constant = mean real angles of the 6 training subjects (whole trials), predicted at every frame.", "",
             md(b), ""]
     dec = pd.DataFrame(rows_dec).groupby(["group", "run"])[["bias", "std", "bias_share"]].mean().unstack("run")
@@ -260,7 +278,7 @@ def main():
             "amplitude, < 1 = squat depth underestimated).", "", md(lg, "{:.2f}"), ""]
 
     # 9. oracle
-    obs = pd.read_csv(R / "loso_tables" / "observability.csv")
+    obs = pd.read_csv(FM_BILATERAL / "loso_tables" / "observability.csv")  # depend des donnees, pas du run
     obs = obs[obs.dof.isin(OBS)].groupby("dof")[["rmse_const_deg", "rmse_oracle_deg"]].mean()
     fm = {}
     for tag, lab in ((A, la), (B, lb)):
@@ -268,21 +286,22 @@ def main():
         for s in SUBJECTS:
             nm, ref, pred, _ = preds(R, tag, s)
             h = len(reals[s]) // 2
-            z = np.load(R / f"{tag}_{s.lower()}" / "window_100" / f"predictions_{s}_real.npz")["frames"]
+            z = np.load(win_dir(tag, s) / f"predictions_{s}_real.npz")["frames"]
             m = z >= h
             v.append(pd.Series(np.sqrt(((pred[m] - ref[m]) ** 2).mean(0)), index=nm))
         fm[lab] = pd.concat(v, axis=1).mean(1)
     t = obs.reindex(OBS).rename(columns={"rmse_const_deg": "constant (subject's 1st half)",
                                         "rmse_oracle_deg": "oracle Ridge"})
-    t[f"FM, {la}"] = fm[la].reindex(OBS); t[f"FM, {lb}"] = fm[lb].reindex(OBS)
+    t[la] = fm[la].reindex(OBS); t[lb] = fm[lb].reindex(OBS)
     t.loc["**mean**"] = t.mean()
-    doc += ["## 9. Observable DoF: FM vs oracle (real 2nd half, RMSE)", "",
+    doc += ["## 9. Observable DoF: model vs oracle (real 2nd half, RMSE)", "",
             "Oracle and constant from `loso_tables/observability.csv` (subject-specific, trained on the 1st half of "
             "the subject's own real trial).", "", md(t), ""]
 
     # 10. cartesien
-    fa, fb = R / "loso_tables" / "fk_errors.csv", tables / "fk_errors.csv"
-    if fa.exists() and fb.exists() and A == "loso":
+    tdir = lambda tag: RUNS[tag][0] / ("loso_tables" if tag == "loso" else f"{tag}_tables")
+    fa, fb = tdir(A) / "fk_errors.csv", tdir(B) / "fk_errors.csv"
+    if fa.exists() and fb.exists():
         f = pd.concat([pd.read_csv(fa).assign(run=la), pd.read_csv(fb).assign(run=lb)])
         t = f.groupby(["setting", "run"])[["feet_cm", "wrists_cm", "foot_dz_min_mean_cm",
                                            "frac_frames_foot_below_ref_2cm"]].mean()

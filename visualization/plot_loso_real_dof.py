@@ -33,7 +33,7 @@ def stats(ref, pred):
     return rmse, cc
 
 
-def figure(t, ref, pred, names, idx, ncols, title, path):
+def figure(t, ref, pred, names, idx, ncols, title, path, model="FM"):
     rmse, cc = stats(ref[:, idx], pred[:, idx])
     nrows = int(np.ceil(len(idx) / ncols))
     fig, axes = plt.subplots(nrows, ncols, figsize=(4.2 * ncols, 1.9 * nrows), sharex=True, squeeze=False)
@@ -43,7 +43,7 @@ def figure(t, ref, pred, names, idx, ncols, title, path):
             continue
         j = idx[k]
         ax.plot(t, ref[:, j], color=INK, lw=1.2, label="reference (measured)")
-        ax.plot(t, pred[:, j], color=PRED, lw=1.0, label="prediction (FM)")
+        ax.plot(t, pred[:, j], color=PRED, lw=1.0, label=f"prediction ({model})")
         ax.set_title(f"{names[j]}   RMSE {rmse[k]:.1f}°   CC {cc[k]:.2f}", fontsize=9, color=INK, loc="left")
         ax.grid(color=GRID, lw=0.6); ax.set_axisbelow(True)
         for s in ("top", "right"):
@@ -76,6 +76,7 @@ def main():
     ap.add_argument("--tag", default="loso", help="run lu : <tag>_<sujet> (ex. loso_mixed)")
     ap.add_argument("--label", default=None, help="precision ajoutee au titre (ex. 'trained on the 50/50 mix')")
     ap.add_argument("--all", action="store_true", help="les 7 sujets")
+    ap.add_argument("--model", default="Causal FM", help="nom du modele (titre ; legende : 'prediction (<model>)')")
     args = ap.parse_args()
     for s in (SUBJECTS if args.all else [args.subject or random.choice(SUBJECTS)]):
         plot_subject(args, s)
@@ -88,12 +89,13 @@ def plot_subject(args, s):
         t, names = z["frames"] * DT, [str(n) for n in z["joint_names"]]
     out = args.results / "figures" / f"{args.tag}_real_dof"; out.mkdir(parents=True, exist_ok=True)
     label = f", {args.label}" if args.label else ""
-    base = f"Causal FM, LOSO (W={args.window}{label})\nheld-out subject {s}, full real trial"
+    base = f"{args.model}, LOSO (W={args.window}{label})\nheld-out subject {s}, full real trial"
     # lower body: right leg in the left column, left leg in the right column
     lower = [j for pair in zip(range(0, 6), range(6, 12)) for j in pair]
-    figure(t, ref, pred, names, lower, 2, f"{base}, lower body (12 DoF)", out / f"{s}_real_lower_body.png")
+    figure(t, ref, pred, names, lower, 2, f"{base}, lower body (12 DoF)", out / f"{s}_real_lower_body.png",
+           args.model.replace("Causal ", ""))
     figure(t, ref, pred, names, list(range(12, 29)), 3, f"{base}, upper body (17 DoF)",
-           out / f"{s}_real_upper_body.png")
+           out / f"{s}_real_upper_body.png", args.model.replace("Causal ", ""))
 
 
 if __name__ == "__main__":

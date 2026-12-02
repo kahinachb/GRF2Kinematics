@@ -14,7 +14,7 @@ Sortie : <results>/<tag>_tables/run_summary.md (loso_tables/ pour le run de refe
 
 Usage:
   python analysis/run_report.py --tag loso_mixed --label "trained on the 50/50 mix"
-  python analysis/run_report.py --results results/lstm_bilateral --tag loso_bilstm --window 40 --label "Bi-LSTM-MLP"
+  python analysis/run_report.py --results results/lstm_bilateral --tag loso_bilstm --window 40 --model Bi-LSTM-MLP --label "with anthropometry"
 """
 import argparse
 import subprocess
@@ -72,6 +72,7 @@ def main():
     ap.add_argument("--tag", default="loso")
     ap.add_argument("--window", type=int, default=100)
     ap.add_argument("--label", default=None, help="description du run (titres des figures et du resume)")
+    ap.add_argument("--model", default="Causal FM", help="nom du modele dans les figures (ex. Bi-LSTM-MLP)")
     ap.add_argument("--no-figures", action="store_true")
     args = ap.parse_args()
     out = args.results / ("loso_tables" if args.tag == "loso" else f"{args.tag}_tables")
@@ -115,7 +116,7 @@ def main():
                     "--window", str(args.window), "--tag", args.tag], check=True, stdout=subprocess.DEVNULL)
     if not args.no_figures:
         cmd = [sys.executable, str(ROOT / "visualization" / "plot_loso_real_dof.py"), "--results", str(args.results),
-               "--window", str(args.window), "--tag", args.tag, "--all"]
+               "--window", str(args.window), "--tag", args.tag, "--all", "--model", args.model]
         subprocess.run(cmd + (["--label", args.label] if args.label else []), check=True, stdout=subprocess.DEVNULL)
     print(f"-> {out / 'run_summary.md'}, {out / 'loso_tables.md'}, {args.results / 'figures' / (args.tag + '_real_dof')}/")
 

@@ -99,13 +99,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--window", type=int, default=100)
     ap.add_argument("--tag", default="loso", help="run lu : <tag>_<sujet> (ex. loso_mixed)")
+    ap.add_argument("--results", type=Path, default=FM_BILATERAL, help="dossier des runs (ex. results/lstm_bilateral)")
     ap.add_argument("--out", type=Path, default=None, help="defaut : loso_tables/ (loso) ou <tag>_tables/")
     args = ap.parse_args()
     if args.out is None:
-        args.out = FM_BILATERAL / ("loso_tables" if args.tag == "loso" else f"{args.tag}_tables")
+        args.out = args.results / ("loso_tables" if args.tag == "loso" else f"{args.tag}_tables")
     rows, lim_rows = [], []
     for s in SUBJECTS:
-        _, _, frames, q_ref, q_pred, ref, _ = load(s, args.window, tag=args.tag)
+        _, _, frames, q_ref, q_pred, ref, _ = load(s, args.window, tag=args.tag, results=args.results)
         q_ref, q_pred = normalize_quat(q_ref), normalize_quat(q_pred)
         model, _, _ = load_model(URDF_DIR / f"{s}_scaled.urdf")
         data = model.createData()
