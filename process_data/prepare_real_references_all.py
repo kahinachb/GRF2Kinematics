@@ -23,12 +23,15 @@ Usage: python process_data/prepare_real_references_all.py [--out DATA/GRF2Kine_r
 """
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-DATASET = Path("DATA/GRF2Kinematics_AllSubjects_3500_complete")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # racine du repo (paths)
+from paths import BILATERAL, PROCESSED, REAL_REFS, REFERENCE_GRFM  # noqa: E402
+
 COPIED = ["grfm_left_world", "grfm_right_world", "grfm_left_origin_world", "grfm_right_origin_world",
           "p_left_world", "p_right_world", "time_s", "source_frame_index", "calibration_interval_s",
           "diagnostic_start_s", "dt", "subject", "trial"]
@@ -57,10 +60,10 @@ def build(ref_path, processed_root, synth_root):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--ref-dir", type=Path, default=DATASET / "Reference_GRFM")
-    p.add_argument("--synth-root", type=Path, default=DATASET / "GRF2Kinematics_bilateral")
-    p.add_argument("--processed", type=Path, default=Path("DATA/data/processed"))
-    p.add_argument("--out", type=Path, default=Path("DATA/GRF2Kine_real_refs_all"))
+    p.add_argument("--ref-dir", type=Path, default=REFERENCE_GRFM)
+    p.add_argument("--synth-root", type=Path, default=BILATERAL)
+    p.add_argument("--processed", type=Path, default=PROCESSED)
+    p.add_argument("--out", type=Path, default=REAL_REFS)
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     for ref_path in sorted(args.ref_dir.glob("*_grfm.npz")):

@@ -18,7 +18,7 @@ import sys  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
 _REPO = _Path(__file__).resolve().parents[1]  # racine du repo (modules train_*, utils)
 sys.path[:0] = [str(_REPO), str(_REPO / "visualization")]
-from paths import FM_BILATERAL  # noqa: E402
+from paths import BILATERAL_CJ1000, FM_BILATERAL, REAL_REFS_CJ  # noqa: E402
 from plot_fm_bilateral_per_dof import best_window
 from train_fm_causal_bilateral import Frames, metrics, predict, to_xy, load_real
 from train_fm_causal_windows_christine_npz import CausalFlowModel
@@ -29,9 +29,8 @@ CROSS = {"christine": "Jovana", "jovana": "Christine"}
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--results", type=Path, default=FM_BILATERAL)
-    p.add_argument("--data-root", type=Path,
-                   default=Path("DATA/GRF2Kinematics_Christine_Jovana_1000/GRF2Kinematics_bilateral"))
-    p.add_argument("--real-root", type=Path, default=Path("DATA/GRF2Kine_real_refs"))
+    p.add_argument("--data-root", type=Path, default=BILATERAL_CJ1000)
+    p.add_argument("--real-root", type=Path, default=REAL_REFS_CJ)
     p.add_argument("--windows", type=int, nargs="+", default=[1, 50, 100])
     p.add_argument("--n-synth", type=int, default=5)
     p.add_argument("--synth-stride", type=int, default=5)

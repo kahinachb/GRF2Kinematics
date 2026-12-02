@@ -13,9 +13,12 @@ Les essais reels viennent de prepare_real_references.py.
 
 Usage: python process_data/check_bilateral_synth.py [--data-root ...] [--real-root ...] [--subjects Christine Jovana]
 """
-import argparse, csv, json
+import argparse, csv, json, sys
 from pathlib import Path
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # racine du repo (paths)
+from paths import BILATERAL_CJ1000, REAL_REFS_CJ  # noqa: E402
 
 LEGS_NPZ = np.r_[0:6, 23:29]  # dans q[:,7:]: jambe G = 0:6, jambe D = 23:29
 CH = ["FxL", "FyL", "FzL", "MxL", "MyL", "MzL", "FxR", "FyR", "FzR", "MxR", "MyR", "MzR"]
@@ -128,9 +131,8 @@ def run(subject, splits, root, real_root):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--data-root", type=Path,
-                   default=Path("DATA/GRF2Kinematics_Christine_Jovana_1000/GRF2Kinematics_bilateral"))
-    p.add_argument("--real-root", type=Path, default=Path("DATA/GRF2Kine_real_refs"))
+    p.add_argument("--data-root", type=Path, default=BILATERAL_CJ1000)
+    p.add_argument("--real-root", type=Path, default=REAL_REFS_CJ)
     p.add_argument("--subjects", nargs="+", default=["Christine", "Jovana"])
     args = p.parse_args()
     splits = list(csv.DictReader(open(args.data_root / "variant_splits.csv")))

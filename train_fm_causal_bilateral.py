@@ -42,7 +42,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-from paths import FM_BILATERAL
+from paths import BILATERAL, FM_BILATERAL, REAL_REFS
 from train_fm_causal_windows_christine_npz import CausalFlowModel, EMA, heun, seed_all
 from train_linear_christine_npz import JOINT_NAMES, NPZ_TO_CANONICAL, correlation_columns
 
@@ -264,9 +264,8 @@ def train_window(args, window, data, reals, stats, device):
 
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--data-root", type=Path,
-                   default=Path("DATA/GRF2Kinematics_AllSubjects_3500_complete/GRF2Kinematics_bilateral"))
-    p.add_argument("--real-root", type=Path, default=Path("DATA/GRF2Kine_real_refs_all"))
+    p.add_argument("--data-root", type=Path, default=BILATERAL)
+    p.add_argument("--real-root", type=Path, default=REAL_REFS)
     p.add_argument("--subjects", nargs="+", default=None, choices=ALL_SUBJECTS,
                    help="Sujets d'entrainement (defaut: Christine; en LOSO: les 7 sauf --test-subject).")
     p.add_argument("--test-subject", default=None, choices=ALL_SUBJECTS,

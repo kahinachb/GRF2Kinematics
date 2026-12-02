@@ -1,4 +1,4 @@
-"""Baseline Ridge sur les NPZ corriges de ``DATA/Christine_synthetic``.
+"""Baseline Ridge sur les NPZ corriges de ``DATA/Christine_synthetic`` (paths.CHRISTINE_SYNTH).
 
 Entrees (12): [F_left_world, M_left_foot_world,
                F_right_world, M_right_foot_world].
@@ -13,6 +13,8 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+
+from paths import ARCHIVE, CHRISTINE_SYNTH
 
 
 JOINT_NAMES = [
@@ -64,8 +66,8 @@ def discover_variant_files(root):
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-root", type=Path, default=Path("DATA/Christine_synthetic"))
-    parser.add_argument("--output-dir", type=Path, default=Path("results/archive/linear_christine_npz"))
+    parser.add_argument("--data-root", type=Path, default=CHRISTINE_SYNTH)
+    parser.add_argument("--output-dir", type=Path, default=ARCHIVE / "linear_christine_npz")
     parser.add_argument("--target", choices=["q", "dq", "ddq"], default="q")
     parser.add_argument("--test-file", type=Path, default=None)
     parser.add_argument("--seed", type=int, default=42)

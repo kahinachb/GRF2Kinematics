@@ -13,9 +13,13 @@ wrench_measured_world, q_columns_json, dt, subject, trial.
 Usage: python process_data/prepare_real_references.py [--out DATA/GRF2Kine_real_refs]
 """
 import argparse
+import sys
 from pathlib import Path
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # racine du repo (paths)
+from paths import CHRISTINE_SYNTH, JOVANA_SYNTH, REAL_REFS_CJ  # noqa: E402
 
 
 def christine(root):
@@ -46,9 +50,9 @@ def jovana(root):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--christine-root", type=Path, default=Path("DATA/Christine_synthetic"))
-    p.add_argument("--jovana-root", type=Path, default=Path("DATA/Jovana_root_so3_lumbar10"))
-    p.add_argument("--out", type=Path, default=Path("DATA/GRF2Kine_real_refs"))
+    p.add_argument("--christine-root", type=Path, default=CHRISTINE_SYNTH)
+    p.add_argument("--jovana-root", type=Path, default=JOVANA_SYNTH)
+    p.add_argument("--out", type=Path, default=REAL_REFS_CJ)
     args = p.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     for data in (christine(args.christine_root), jovana(args.jovana_root)):

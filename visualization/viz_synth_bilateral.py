@@ -23,6 +23,7 @@ import argparse
 import csv
 import json
 import re
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -35,9 +36,8 @@ import pinocchio as pin
 from pinocchio.visualize import MeshcatVisualizer
 
 REPO = Path(__file__).resolve().parents[1]
-DATASET = REPO / "DATA/GRF2Kinematics_AllSubjects_3500_complete/GRF2Kinematics_bilateral"
-REAL_REFS = REPO / "DATA/GRF2Kinematics_AllSubjects_3500_complete/Reference_GRFM"
-URDF_DIR = REPO / "DATA/urdf_scaled/Vinc"
+sys.path.insert(0, str(REPO))  # racine du repo (paths)
+from paths import BILATERAL as DATASET, REFERENCE_GRFM as REAL_REFS, URDF_DIR  # noqa: E402
 FZ_MIN = 10.0  # N, en dessous le pied est considere sans contact (pas de CoP)
 
 # Couleur par pied (gauche orange, droit bleu, total vert), synthetique clair, reel fonce.

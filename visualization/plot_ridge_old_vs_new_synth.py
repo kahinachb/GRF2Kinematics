@@ -27,15 +27,15 @@ import sys  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
 _REPO = _Path(__file__).resolve().parents[1]  # racine du repo (modules train_*, utils)
 sys.path[:0] = [str(_REPO), str(_REPO / "visualization")]
-from paths import RIDGE_BILATERAL  # noqa: E402
+from paths import BILATERAL_CJ1000, CHRISTINE_SYNTH, JOVANA_SYNTH, REAL_REFS_CJ, RIDGE_BILATERAL  # noqa: E402
 from train_linear_christine_npz import (JOINT_NAMES, NPZ_TO_CANONICAL, discover_variant_files,
                                         load_pair, split_files)
 
 LEGS = slice(0, 12)
 KNEE = JOINT_NAMES.index("Rknee_flex_ext")
-OLD = {"Christine": Path("DATA/Christine_synthetic"), "Jovana": Path("DATA/Jovana_root_so3_lumbar10")}
-NEW = Path("DATA/GRF2Kinematics_Christine_Jovana_1000/GRF2Kinematics_bilateral")
-REAL = Path("DATA/GRF2Kine_real_refs")
+OLD = {"Christine": CHRISTINE_SYNTH, "Jovana": JOVANA_SYNTH}
+NEW = BILATERAL_CJ1000
+REAL = REAL_REFS_CJ
 
 # Palette de reference (dataviz): slot 1 bleu, slot 2 orange; textes en encres neutres.
 C_NEW, C_OLD = "#257de0", "#f47230"

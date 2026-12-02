@@ -40,13 +40,12 @@ import meshcat
 import numpy as np
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / "analysis")]
-from paths import FM_BILATERAL  # noqa: E402
+from paths import FM_BILATERAL, REAL_REFS  # noqa: E402
 from train_linear_christine_npz import NPZ_TO_CANONICAL  # noqa: E402
 from viz_synth_bilateral import REAL, URDF_DIR, Scene, load_model, normalize_quat  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 RESULTS = FM_BILATERAL
-REAL_REFS = REPO / "DATA/GRF2Kine_real_refs_all"
 SUBJECTS = ["Christine", "Jovana", "Jeremy", "Maria", "Serge", "Subject1", "Vincent"]
 PRED = dict(rgb=(0.15, 0.49, 0.88), left=0xFFAA44, right=0x4D94FF, total=0x66DD66)
 

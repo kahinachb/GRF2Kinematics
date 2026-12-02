@@ -14,6 +14,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from sklearn.linear_model import Ridge
 
+from paths import ARCHIVE, CHRISTINE_SYNTH
 from train_linear_christine_npz import (
     INPUT_KEYS, REFERENCE_INPUT_KEYS, JOINT_NAMES, load_pair, split_files,
     stats, correlation_columns, discover_variant_files,
@@ -22,9 +23,9 @@ from train_linear_christine_npz import (
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-root", type=Path, default=Path("DATA/Christine_synthetic"))
+    parser.add_argument("--data-root", type=Path, default=CHRISTINE_SYNTH)
     parser.add_argument("--output-dir", type=Path,
-                        default=Path("results/linear_windows_christine_npz"))
+                        default=ARCHIVE / "linear_windows_christine_npz")
     parser.add_argument("--windows", type=int, nargs="+", default=[1, 25, 50, 100, 200])
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--train-ratio", type=float, default=.70)

@@ -12,6 +12,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
+from paths import ARCHIVE, REAL_FEET_VINC
 from train_linear_christine_npz import JOINT_NAMES, correlation_columns
 
 
@@ -32,10 +33,10 @@ SQUAT_TRIALS = {
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-root", type=Path, default=Path("processed_data_feet_Vinc"))
+    parser.add_argument("--data-root", type=Path, default=REAL_FEET_VINC)
     parser.add_argument("--test-subject", choices=list(SQUAT_TRIALS), default="Christine")
     parser.add_argument("--output-dir", type=Path, default=None,
-                        help="Par defaut: results/linear_real_<sujet>.")
+                        help="Par defaut: results/archive/linear_real_<sujet>.")
     parser.add_argument("--ridge", type=float, default=1e-3)
     parser.add_argument("--ignore-mz", action=argparse.BooleanOptionalAction,
                         default=False)
@@ -147,7 +148,7 @@ def main():
     test_folder = paths[args.test_subject]
     train_subjects = [subject for subject in SQUAT_TRIALS if subject != args.test_subject]
     train_folders = [paths[subject] for subject in train_subjects]
-    output_dir = args.output_dir or Path(f"results/linear_real_{args.test_subject.lower()}")
+    output_dir = args.output_dir or ARCHIVE / f"linear_real_{args.test_subject.lower()}"
 
     print(f"Sujets train ({len(train_subjects)}): {', '.join(train_subjects)}")
     print(f"Sujet test: {args.test_subject} ({SQUAT_TRIALS[args.test_subject]})")

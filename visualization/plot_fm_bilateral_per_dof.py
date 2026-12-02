@@ -26,7 +26,7 @@ import sys  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
 _REPO = _Path(__file__).resolve().parents[1]  # racine du repo (modules train_*, utils)
 sys.path[:0] = [str(_REPO), str(_REPO / "visualization")]
-from paths import FM_BILATERAL  # noqa: E402
+from paths import BILATERAL_CJ1000, FM_BILATERAL  # noqa: E402
 from train_fm_causal_bilateral import Frames, predict, to_xy
 from train_fm_causal_windows_christine_npz import CausalFlowModel
 from train_linear_christine_npz import JOINT_NAMES, correlation_columns
@@ -164,8 +164,7 @@ def heatmaps(results, subject, out):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--results", type=Path, default=FM_BILATERAL)
-    p.add_argument("--data-root", type=Path,
-                   default=Path("DATA/GRF2Kinematics_Christine_Jovana_1000/GRF2Kinematics_bilateral"))
+    p.add_argument("--data-root", type=Path, default=BILATERAL_CJ1000)
     p.add_argument("--windows", type=int, nargs="+", default=[1, 50, 100])
     p.add_argument("--steps", type=int, default=20)
     p.add_argument("--seed", type=int, default=0)

@@ -21,6 +21,7 @@ import sys  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
 _REPO = _Path(__file__).resolve().parents[1]  # racine du repo (modules train_*, utils)
 sys.path[:0] = [str(_REPO), str(_REPO / "visualization")]
+from paths import CHRISTINE_SYNTH, JOVANA_SYNTH  # noqa: E402
 from train_linear_christine_npz import (JOINT_NAMES, discover_variant_files,
                                         load_pair, split_files)
 
@@ -115,8 +116,7 @@ def main():
     parser.add_argument("--n-train", type=int, default=120,
                         help="Nombre de variantes d'entrainement utilisees (memoire).")
     parser.add_argument("--roots", type=Path, nargs="+",
-                        default=[Path("DATA/Christine_synthetic"),
-                                 Path("DATA/Jovana_root_so3_lumbar10")])
+                        default=[CHRISTINE_SYNTH, JOVANA_SYNTH])
     args = parser.parse_args()
     for root in args.roots:
         run(root, args.n_train)

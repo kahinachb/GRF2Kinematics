@@ -14,7 +14,7 @@ Tous les scripts se lancent **depuis la racine du repo**.
 
 ```
 train_*.py, loso_ridge.py   entraînements (FM causal, baselines Ridge)
-paths.py                    chemins des résultats (à modifier ici seulement)
+paths.py                    chemins des données et des résultats (à modifier ici seulement)
 results/                    résultats, non suivis par git : fm_causal_bilateral/, ridge_bilateral/, archive/
 process_data/               préparation et contrôle des données (c3d, npy, références réelles, checks)
 analysis/                   évaluation et post-traitement des modèles entraînés (cinématique directe, IK, tableaux)
@@ -46,6 +46,9 @@ Dans `DATA/` (non suivi par git) :
   (Christine, Jovana, Jeremy, Maria, Serge, Subject1, Vincent), variantes `train` / `validation` / `test`.
 - `DATA/GRF2Kine_real_refs_all/` : essais réels de référence (q et GRFM mesurées), produits par
   `process_data/prepare_real_references_all.py`.
+
+Ces chemins sont définis dans `paths.py` et servent de valeurs par défaut aux options des scripts
+(`--data-root`, `--real-root`, …) : pour un autre dataset, passer l'option ou modifier `paths.py`.
 
 Sur pfcalcul, les mêmes dossiers sont dans `/pfcalcul/datasets/GRF2Kine` (vus comme `/datasets/GRF2Kine` dans les jobs).
 

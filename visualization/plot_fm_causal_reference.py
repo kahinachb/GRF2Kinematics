@@ -13,6 +13,7 @@ import sys  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
 _REPO = _Path(__file__).resolve().parents[1]  # racine du repo (modules train_*, utils)
 sys.path[:0] = [str(_REPO), str(_REPO / "visualization")]
+from paths import ARCHIVE, CHRISTINE_SYNTH  # noqa: E402
 import train_fm_causal_windows_christine_npz as fm
 from train_linear_christine_npz import (JOINT_NAMES, load_pair, split_files,
                                         correlation_columns, discover_variant_files)
@@ -21,10 +22,10 @@ from train_linear_christine_npz import (JOINT_NAMES, load_pair, split_files,
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--checkpoint", type=Path,
-                   default=Path("results/archive/fm_causal_windows/window_100/best.pth"))
-    p.add_argument("--data-root", type=Path, default=Path("DATA/Christine_synthetic"))
+                   default=ARCHIVE / "fm_causal_windows/window_100/best.pth")
+    p.add_argument("--data-root", type=Path, default=CHRISTINE_SYNTH)
     p.add_argument("--output-dir", type=Path,
-                   default=Path("results/archive/fm_causal_windows/window_100/reference_figures"))
+                   default=ARCHIVE / "fm_causal_windows/window_100/reference_figures")
     p.add_argument("--frame-stride", type=int, default=10)
     p.add_argument("--first-eval-frame", type=int, default=199)
     p.add_argument("--steps", type=int, default=20)

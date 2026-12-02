@@ -23,11 +23,10 @@ import argparse
 import csv
 from pathlib import Path
 
-from paths import RIDGE_BILATERAL
+from paths import BILATERAL, REFERENCE_GRFM, RIDGE_BILATERAL, SUBJECTS_META
 
 import numpy as np
 
-DATASET = Path("DATA/GRF2Kinematics_AllSubjects_3500_complete")
 SUBJECTS = {"Christine": "Trial110", "Jovana": "Trial111", "Jeremy": "Trial111", "Maria": "Trial114",
             "Serge": "Trial111", "Subject1": "Trial111", "Vincent": "Trial112"}
 LEGS = np.r_[0:6, 23:29]  # dans q[:, 7:]: jambe G 0:6, jambe D 23:29
@@ -38,7 +37,7 @@ CONFIGS = {"foot": ("world", False, False), "foot/BW": ("world", True, False),
 
 
 def weight_n(subject):
-    for line in open(f"DATA/Vinc/{subject}/{subject}.yaml"):
+    for line in open(SUBJECTS_META / subject / f"{subject}.yaml"):
         if line.startswith("weight_kg"):
             return float(line.split(":")[1]) * 9.81
     raise KeyError(subject)
@@ -72,9 +71,11 @@ def main():
     ap.add_argument("--stride", type=int, default=5, help="garde une frame synthetique sur N")
     ap.add_argument("--lam", type=float, default=1e-2)
     ap.add_argument("--n-test", type=int, default=10, help="variantes synthetiques de test par sujet")
+    ap.add_argument("--data-root", type=Path, default=BILATERAL, help="variantes et variant_splits.csv")
+    ap.add_argument("--ref-dir", type=Path, default=REFERENCE_GRFM, help="essais reels <Sujet>_<Essai>_grfm.npz")
     ap.add_argument("--out", type=Path, default=RIDGE_BILATERAL / "loso_ridge.csv")
     args = ap.parse_args()
-    root = DATASET / "GRF2Kinematics_bilateral"
+    root = args.data_root
     rows = list(csv.DictReader(open(root / "variant_splits.csv")))
     skip = max(LAGS)
 
@@ -92,7 +93,7 @@ def main():
                         X[c].append(features(z, conv, bw if norm else None, hist)[sl])
                     Y.append(z["q"][sl, 7:].astype(np.float64))
             d[split] = ({c: np.concatenate(v) for c, v in X.items()}, np.concatenate(Y))
-        with np.load(DATASET / "Reference_GRFM" / f"{s}_{trial}_grfm.npz", allow_pickle=False) as z:
+        with np.load(args.ref_dir / f"{s}_{trial}_grfm.npz", allow_pickle=False) as z:
             d["real"] = ({c: features(z, conv, bw if norm else None, hist)[skip:]
                           for c, (conv, norm, hist) in CONFIGS.items()}, z["q"][skip:, 7:].astype(np.float64))
         data[s] = d
