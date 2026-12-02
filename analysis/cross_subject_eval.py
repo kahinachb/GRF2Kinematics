@@ -5,7 +5,7 @@ variants) and the Jovana model on Christine. The other subject's real trial was
 never used to calibrate the generator of the training subject, so the real
 score here is free of calibration leakage.
 
-Usage: python analysis/cross_subject_eval.py [--results results_fm_causal_bilateral] [--n-synth 5]
+Usage: python analysis/cross_subject_eval.py [--results results/fm_causal_bilateral] [--n-synth 5]
 """
 import argparse
 import csv
@@ -18,6 +18,7 @@ import sys  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
 _REPO = _Path(__file__).resolve().parents[1]  # racine du repo (modules train_*, utils)
 sys.path[:0] = [str(_REPO), str(_REPO / "visualization")]
+from paths import FM_BILATERAL  # noqa: E402
 from plot_fm_bilateral_per_dof import best_window
 from train_fm_causal_bilateral import Frames, metrics, predict, to_xy, load_real
 from train_fm_causal_windows_christine_npz import CausalFlowModel
@@ -27,7 +28,7 @@ CROSS = {"christine": "Jovana", "jovana": "Christine"}
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--results", type=Path, default=Path("results_fm_causal_bilateral"))
+    p.add_argument("--results", type=Path, default=FM_BILATERAL)
     p.add_argument("--data-root", type=Path,
                    default=Path("DATA/GRF2Kinematics_Christine_Jovana_1000/GRF2Kinematics_bilateral"))
     p.add_argument("--real-root", type=Path, default=Path("DATA/GRF2Kine_real_refs"))

@@ -65,7 +65,7 @@ def discover_variant_files(root):
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, default=Path("DATA/Christine_synthetic"))
-    parser.add_argument("--output-dir", type=Path, default=Path("results_linear_christine_npz"))
+    parser.add_argument("--output-dir", type=Path, default=Path("results/archive/linear_christine_npz"))
     parser.add_argument("--target", choices=["q", "dq", "ddq"], default="q")
     parser.add_argument("--test-file", type=Path, default=None)
     parser.add_argument("--seed", type=int, default=42)

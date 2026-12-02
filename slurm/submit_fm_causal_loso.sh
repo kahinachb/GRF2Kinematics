@@ -9,7 +9,7 @@
 # Donnees attendues (rsync vers /pfcalcul/datasets/GRF2Kine, vues comme /datasets/GRF2Kine dans le job):
 #   /datasets/GRF2Kine/GRF2Kinematics_AllSubjects_3500_complete/GRF2Kinematics_bilateral
 #   /datasets/GRF2Kine/GRF2Kine_real_refs_all
-# Resultats: <repo>/results_fm_causal_bilateral/loso_<sujet>/ ; logs: <repo>/out_fm_loso_<sujet>.txt
+# Resultats: <repo>/results/fm_causal_bilateral/loso_<sujet>/ ; logs: <repo>/out_fm_loso_<sujet>.txt
 # (avec PELVIS=1: loso_pelvis_<sujet>/ et out_fm_loso_pelvis_<sujet>.txt)
 
 echo "example: $0 --gpu 1"
@@ -33,7 +33,7 @@ if [ "$PELVIS" = "1" ]; then TAG="loso_pelvis"; EXTRA="--predict-pelvis"; else T
 
 for subject in $TEST_SUBJECTS; do
     name=$(echo "$subject" | tr '[:upper:]' '[:lower:]')
-    EXEC="python -u train_fm_causal_bilateral.py --data-root $SYNTH --real-root $REAL --test-subject $subject --bw-normalize --windows $WINDOWS $EXTRA --output-dir results_fm_causal_bilateral/${TAG}_$name $useropt"
+    EXEC="python -u train_fm_causal_bilateral.py --data-root $SYNTH --real-root $REAL --test-subject $subject --bw-normalize --windows $WINDOWS $EXTRA --output-dir results/fm_causal_bilateral/${TAG}_$name $useropt"
 
     jobMessage=$(
 sbatch ${sbatchopt} << eof

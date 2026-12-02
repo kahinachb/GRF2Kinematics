@@ -21,10 +21,10 @@ from train_linear_christine_npz import (JOINT_NAMES, load_pair, split_files,
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--checkpoint", type=Path,
-                   default=Path("results_fm_causal_windows/window_100/best.pth"))
+                   default=Path("results/archive/fm_causal_windows/window_100/best.pth"))
     p.add_argument("--data-root", type=Path, default=Path("DATA/Christine_synthetic"))
     p.add_argument("--output-dir", type=Path,
-                   default=Path("results_fm_causal_windows/window_100/reference_figures"))
+                   default=Path("results/archive/fm_causal_windows/window_100/reference_figures"))
     p.add_argument("--frame-stride", type=int, default=10)
     p.add_argument("--first-eval-frame", type=int, default=199)
     p.add_argument("--steps", type=int, default=20)

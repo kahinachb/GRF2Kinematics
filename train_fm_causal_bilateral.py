@@ -22,14 +22,14 @@ l'historique des GRFM, dernier token -> MLP de vitesse, Heun a 20 pas).
 * --predict-pelvis: le modele predit en plus 4 grandeurs de la pose du bassin, celles qui sont observables a
   partir des efforts au sol: sa hauteur au-dessus du sol et la verticale exprimee dans son repere (roulis et
   tangage par rapport a la gravite). La position horizontale et le lacet ne sont pas predits. Sorties dans
-  results_fm_causal_bilateral/loso_pelvis_<sujet>.
+  results/fm_causal_bilateral/loso_pelvis_<sujet>.
 
 Les essais reels viennent de prepare_real_references_all.py (--real-root).
 
 Exemples:
-  python train_fm_causal_bilateral.py --subjects Christine --output-dir results_fm_bilateral/christine
-  python train_fm_causal_bilateral.py --subjects Jovana --output-dir results_fm_bilateral/jovana
-  python train_fm_causal_bilateral.py --subjects Christine Jovana --output-dir results_fm_bilateral/both
+  python train_fm_causal_bilateral.py --subjects Christine --output-dir results/fm_causal_bilateral/christine
+  python train_fm_causal_bilateral.py --subjects Jovana --output-dir results/fm_causal_bilateral/jovana
+  python train_fm_causal_bilateral.py --subjects Christine Jovana --output-dir results/fm_causal_bilateral/both
   python train_fm_causal_bilateral.py --test-subject Vincent --bw-normalize --windows 100
 """
 import argparse
@@ -42,6 +42,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
+from paths import FM_BILATERAL
 from train_fm_causal_windows_christine_npz import CausalFlowModel, EMA, heun, seed_all
 from train_linear_christine_npz import JOINT_NAMES, NPZ_TO_CANONICAL, correlation_columns
 
@@ -309,7 +310,7 @@ def parse_args():
                 else "_".join(s.lower() for s in args.subjects))
         if args.predict_pelvis:
             name = name.replace("loso_", "loso_pelvis_", 1) if args.test_subject else name + "_pelvis"
-        args.output_dir = Path("results_fm_causal_bilateral") / name
+        args.output_dir = FM_BILATERAL / name
     return args
 
 

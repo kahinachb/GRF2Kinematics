@@ -1,6 +1,6 @@
 """Per-DoF tables (RMSE in deg, CC) of the causal FM LOSO runs, for each fold, on the held-out subject.
 
-Reads results_fm_causal_bilateral/loso_<subject>/window_<W>/metrics_per_dof_<Subject>_{synth_test,real_full}.csv
+Reads results/fm_causal_bilateral/loso_<subject>/window_<W>/metrics_per_dof_<Subject>_{synth_test,real_full}.csv
 and writes to <results>/loso_tables/:
   * loso_per_dof.csv : long format (fold, domain, dof, rmse_deg, cc)
   * rmse_per_dof.csv : DoF x (subject, domain) + mean over folds
@@ -9,10 +9,13 @@ and writes to <results>/loso_tables/:
 
 Means: legs (12 DoF), upper body (17 DoF), all 29 DoF. Mean CC = mean of the per-DoF CCs.
 
-Usage: python analysis/make_loso_tables.py [--results results_fm_causal_bilateral] [--window 100]
+Usage: python analysis/make_loso_tables.py [--results results/fm_causal_bilateral] [--window 100]
 """
 import argparse
 from pathlib import Path
+import sys  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # racine du repo (paths)
+from paths import FM_BILATERAL  # noqa: E402
 
 import pandas as pd
 
@@ -58,7 +61,7 @@ def md(t, fmt):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--results", type=Path, default=Path("results_fm_causal_bilateral"))
+    ap.add_argument("--results", type=Path, default=FM_BILATERAL)
     ap.add_argument("--window", type=int, default=100)
     args = ap.parse_args()
     out = args.results / "loso_tables"; out.mkdir(parents=True, exist_ok=True)

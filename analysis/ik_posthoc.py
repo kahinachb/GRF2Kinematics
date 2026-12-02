@@ -38,8 +38,8 @@ With --feet-from-grfm, no reference kinematics at all: the foot targets come fro
 6 OTHER subjects (toe-out, CoP -> foot frame offset, foot frame height and tilt; see foot_params), and the first
 frame starts from a pelvis placed above the CoPs (see initial_pose). Outputs get the suffix _grfmfeet.
 
-Writes results_fm_causal_bilateral/loso_tables/ik_posthoc.csv and the IK trajectories to
-results_fm_causal_bilateral/loso_<subject>/window_<W>/ik_<variant>.npz (for viz_loso_pred.py --ik).
+Writes results/fm_causal_bilateral/loso_tables/ik_posthoc.csv and the IK trajectories to
+results/fm_causal_bilateral/loso_<subject>/window_<W>/ik_<variant>.npz (for viz_loso_pred.py --ik).
 
 Usage: python analysis/ik_posthoc.py [--sigma-prior-deg 5] [--sigma-com-cm 1] [--subjects Jeremy ...]
 """

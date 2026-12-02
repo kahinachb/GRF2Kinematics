@@ -11,7 +11,7 @@
 set -euo pipefail
 
 DATA_DIR=${DATA_DIR:-/pfcalcul/datasets/GRF2Kine}
-OUT_DIR=${OUT_DIR:-results_fm_causal_bilateral}
+OUT_DIR=${OUT_DIR:-results/fm_causal_bilateral}
 WHICH=${1:-all}; shift || true
 [[ "${1:-}" == "--" ]] && shift
 EXTRA=("$@")

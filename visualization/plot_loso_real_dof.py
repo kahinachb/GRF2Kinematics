@@ -2,7 +2,7 @@
 
 Two figures (lower body: 12 DoF; upper body: 17 DoF), reference vs prediction in degrees,
 with the RMSE and CC of each DoF in its panel title. Uses the predictions saved at the end of
-training (results_fm_causal_bilateral/loso_<subject>/window_<W>/predictions_<Subject>_real.npz),
+training (results/fm_causal_bilateral/loso_<subject>/window_<W>/predictions_<Subject>_real.npz),
 so no inference is rerun.
 
 Usage: python visualization/plot_loso_real_dof.py [--subject Jeremy] [--window 100]
@@ -11,6 +11,9 @@ Usage: python visualization/plot_loso_real_dof.py [--subject Jeremy] [--window 1
 import argparse
 import random
 from pathlib import Path
+import sys  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # racine du repo (paths)
+from paths import FM_BILATERAL  # noqa: E402
 
 import matplotlib
 matplotlib.use("Agg")
@@ -68,7 +71,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--subject", choices=SUBJECTS, default=None)
     ap.add_argument("--window", type=int, default=100)
-    ap.add_argument("--results", type=Path, default=Path("results_fm_causal_bilateral"))
+    ap.add_argument("--results", type=Path, default=FM_BILATERAL)
     args = ap.parse_args()
     s = args.subject or random.choice(SUBJECTS)
     d = args.results / f"loso_{s.lower()}" / f"window_{args.window}"

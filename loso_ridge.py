@@ -23,6 +23,8 @@ import argparse
 import csv
 from pathlib import Path
 
+from paths import RIDGE_BILATERAL
+
 import numpy as np
 
 DATASET = Path("DATA/GRF2Kinematics_AllSubjects_3500_complete")
@@ -70,7 +72,7 @@ def main():
     ap.add_argument("--stride", type=int, default=5, help="garde une frame synthetique sur N")
     ap.add_argument("--lam", type=float, default=1e-2)
     ap.add_argument("--n-test", type=int, default=10, help="variantes synthetiques de test par sujet")
-    ap.add_argument("--out", type=Path, default=Path("results_ridge_bilateral/loso_ridge.csv"))
+    ap.add_argument("--out", type=Path, default=RIDGE_BILATERAL / "loso_ridge.csv")
     args = ap.parse_args()
     root = DATASET / "GRF2Kinematics_bilateral"
     rows = list(csv.DictReader(open(root / "variant_splits.csv")))

@@ -24,7 +24,7 @@ def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, default=Path("DATA/Christine_synthetic"))
     parser.add_argument("--output-dir", type=Path,
-                        default=Path("results_linear_windows_christine_npz"))
+                        default=Path("results/linear_windows_christine_npz"))
     parser.add_argument("--windows", type=int, nargs="+", default=[1, 25, 50, 100, 200])
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--train-ratio", type=float, default=.70)

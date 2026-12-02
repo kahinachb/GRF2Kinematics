@@ -11,7 +11,7 @@ Ancien: DATA/Christine_synthetic, DATA/Jovana_root_so3_lumbar10 (split 70/15/15,
 Nouveau: GRF2Kinematics_bilateral (variant_splits.csv).
 Reel: DATA/GRF2Kine_real_refs (prepare_real_references.py).
 
-Usage: python visualization/plot_ridge_old_vs_new_synth.py [--out results_ridge_bilateral]
+Usage: python visualization/plot_ridge_old_vs_new_synth.py [--out results/ridge_bilateral]
 """
 import argparse
 import csv
@@ -27,6 +27,7 @@ import sys  # noqa: E402
 from pathlib import Path as _Path  # noqa: E402
 _REPO = _Path(__file__).resolve().parents[1]  # racine du repo (modules train_*, utils)
 sys.path[:0] = [str(_REPO), str(_REPO / "visualization")]
+from paths import RIDGE_BILATERAL  # noqa: E402
 from train_linear_christine_npz import (JOINT_NAMES, NPZ_TO_CANONICAL, discover_variant_files,
                                         load_pair, split_files)
 
@@ -166,7 +167,7 @@ def knee(ax, res, subject):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--out", type=Path, default=Path("results_ridge_bilateral"))
+    p.add_argument("--out", type=Path, default=RIDGE_BILATERAL)
     p.add_argument("--lang", choices=["fr", "en"], default="fr")
     args = p.parse_args(); args.out.mkdir(parents=True, exist_ok=True)
     global LANG

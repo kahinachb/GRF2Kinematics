@@ -187,7 +187,7 @@ def train_one(args, window, train, val, test_file, stats_values, device):
 def parse_args():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--data-root",type=Path,default=Path("DATA/Christine_synthetic"))
-    p.add_argument("--output-dir",type=Path,default=Path("results_fm_causal_windows"))
+    p.add_argument("--output-dir",type=Path,default=Path("results/archive/fm_causal_windows"))
     p.add_argument("--windows",type=int,nargs="+",default=[1,25,50,100,200])
     p.add_argument("--first-eval-frame",type=int,default=199)
     p.add_argument("--frame-stride",type=int,default=10)

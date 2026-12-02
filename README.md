@@ -14,6 +14,8 @@ Tous les scripts se lancent **depuis la racine du repo**.
 
 ```
 train_*.py, loso_ridge.py   entraînements (FM causal, baselines Ridge)
+paths.py                    chemins des résultats (à modifier ici seulement)
+results/                    résultats, non suivis par git : fm_causal_bilateral/, ridge_bilateral/, archive/
 process_data/               préparation et contrôle des données (c3d, npy, références réelles, checks)
 analysis/                   évaluation et post-traitement des modèles entraînés (cinématique directe, IK, tableaux)
 visualization/              visualisation meshcat et figures
@@ -65,7 +67,7 @@ PELVIS=1 sh slurm/submit_fm_causal_loso.sh --gpu 1         # idem + hauteur et i
 TEST_SUBJECTS="Maria Vincent" sh slurm/submit_fm_causal_loso.sh --gpu 1
 ```
 
-Résultats dans `results_fm_causal_bilateral/loso_<sujet>/` (ou `loso_pelvis_<sujet>/`) : `summary.csv`, métriques par
+Résultats dans `results/fm_causal_bilateral/loso_<sujet>/` (ou `loso_pelvis_<sujet>/`) : `summary.csv`, métriques par
 DDL et prédictions sur l'essai réel (`window_100/predictions_<Sujet>_real.npz`).
 
 Baseline : `python loso_ridge.py`.

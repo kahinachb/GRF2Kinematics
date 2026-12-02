@@ -16,6 +16,6 @@ def add_default(option, value):
 
 if __name__ == "__main__":
     add_default("--data-root", "DATA/Jovana_root_so3_lumbar10")
-    add_default("--output-dir", "results_fm_causal_windows_jovana")
+    add_default("--output-dir", "results/archive/fm_causal_windows_jovana")
     add_default("--frame-stride", "1")
     base.main()

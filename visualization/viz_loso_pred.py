@@ -13,7 +13,7 @@ glissent alors et passent sous le sol. Avec --anchor-feet, le bassin predit est 
 ceux de la reference: les angles ne changent pas, on compare les postures pieds au sol.
 
 Les predictions viennent de l'evaluation finale du fold LOSO:
-    results_fm_causal_bilateral/loso_<sujet>/window_<W>/predictions_<Sujet>_real.npz
+    results/fm_causal_bilateral/loso_<sujet>/window_<W>/predictions_<Sujet>_real.npz
 (essai reel complet, a partir de la frame 199). Aucune inference n'est relancee.
 
 Exemples (depuis la racine du repo, env lstm_env):
@@ -40,11 +40,12 @@ import meshcat
 import numpy as np
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parents[1] / "analysis")]
+from paths import FM_BILATERAL  # noqa: E402
 from train_linear_christine_npz import NPZ_TO_CANONICAL  # noqa: E402
 from viz_synth_bilateral import REAL, URDF_DIR, Scene, load_model, normalize_quat  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
-RESULTS = REPO / "results_fm_causal_bilateral"
+RESULTS = FM_BILATERAL
 REAL_REFS = REPO / "DATA/GRF2Kine_real_refs_all"
 SUBJECTS = ["Christine", "Jovana", "Jeremy", "Maria", "Serge", "Subject1", "Vincent"]
 PRED = dict(rgb=(0.15, 0.49, 0.88), left=0xFFAA44, right=0x4D94FF, total=0x66DD66)

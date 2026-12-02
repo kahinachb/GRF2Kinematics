@@ -8,7 +8,7 @@
 #   /datasets/GRF2Kine/GRF2Kinematics_bilateral
 #   /datasets/GRF2Kine/GRF2Kine_real_refs
 # A lancer depuis n'importe quel dossier (ex: depuis GRF2Kinematics).
-# Resultats: <repo>/results_fm_causal_bilateral/<exp>/ ; logs: <repo>/out_fm_bilateral_<exp>.txt
+# Resultats: <repo>/results/fm_causal_bilateral/<exp>/ ; logs: <repo>/out_fm_bilateral_<exp>.txt
 
 echo "example: $0 --gpu 1"
 
@@ -34,7 +34,7 @@ for exp in $EXPS; do
         *) echo "experience inconnue: $exp (christine | jovana | both)"; exit 1 ;;
     esac
 
-    EXEC="python -u train_fm_causal_bilateral.py --data-root $DATA/GRF2Kinematics_bilateral --real-root $DATA/GRF2Kine_real_refs --subjects $subjects --output-dir results_fm_causal_bilateral/$exp $useropt"
+    EXEC="python -u train_fm_causal_bilateral.py --data-root $DATA/GRF2Kinematics_bilateral --real-root $DATA/GRF2Kine_real_refs --subjects $subjects --output-dir results/fm_causal_bilateral/$exp $useropt"
 
     jobMessage=$(
 sbatch ${sbatchopt} << eof

@@ -11,7 +11,7 @@ For each held-out subject, on its full real trial (predictions saved at the end 
   where it is below the reference by more than 2 cm.
 * Joint limits: fraction of frames where an angle leaves the URDF limits, for the prediction and the reference.
 
-Writes results_fm_causal_bilateral/loso_tables/fk_errors.csv and joint_limits.csv.
+Writes results/fm_causal_bilateral/loso_tables/fk_errors.csv and joint_limits.csv.
 
 Usage: python analysis/eval_loso_fk.py [--window 100]
 """
@@ -25,6 +25,7 @@ import pinocchio as pin
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO), str(REPO / "visualization")]
+from paths import FM_BILATERAL  # noqa: E402
 from viz_loso_pred import load  # noqa: E402
 from viz_synth_bilateral import FZ_MIN, URDF_DIR, load_model, normalize_quat  # noqa: E402
 
@@ -97,7 +98,7 @@ def contact_flags(ref):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--window", type=int, default=100)
-    ap.add_argument("--out", type=Path, default=REPO / "results_fm_causal_bilateral/loso_tables")
+    ap.add_argument("--out", type=Path, default=FM_BILATERAL / "loso_tables")
     args = ap.parse_args()
     rows, lim_rows = [], []
     for s in SUBJECTS:
