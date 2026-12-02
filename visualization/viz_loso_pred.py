@@ -22,6 +22,14 @@ Exemples (depuis la racine du repo, env lstm_env):
     python visualization/viz_loso_pred.py --subject Jeremy --anchor-feet    # pieds recales
     python visualization/viz_loso_pred.py --subject Jeremy --ik feet_com    # bassin estime par IK (ik_posthoc.py)
     python visualization/viz_loso_pred.py --subject Maria --start 20 --end 30 --speed 0.5
+    python visualization/viz_loso_pred.py --subject Serge --pelvis          # modele loso_pelvis: bassin predit
+    python visualization/viz_loso_pred.py --subject Serge --pelvis --ik feet_com   # modele loso_pelvis + IK
+    python visualization/viz_loso_pred.py --subject Serge --ik feet_com --grfm-feet # IK, pieds estimes des GRFM
+
+Avec --pelvis, les predictions viennent du fold loso_pelvis_<sujet> (train_fm_causal_bilateral.py
+--predict-pelvis): angles ET bassin predits. Le modele predit la hauteur du bassin et sa verticale
+(roulis + tangage); la position horizontale (x, y) et le lacet, non observables depuis les GRFM,
+restent ceux de la reference.
 """
 import argparse
 import sys
@@ -42,8 +50,28 @@ SUBJECTS = ["Christine", "Jovana", "Jeremy", "Maria", "Serge", "Subject1", "Vinc
 PRED = dict(rgb=(0.15, 0.49, 0.88), left=0xFFAA44, right=0x4D94FF, total=0x66DD66)
 
 
-def load(subject, window):
-    pred_path = RESULTS / f"loso_{subject.lower()}" / f"window_{window}" / f"predictions_{subject}_real.npz"
+def pelvis_from_prediction(q_ref, pelvis_pred):
+    """Base flottante predite: hauteur et verticale du modele, x/y et lacet de la reference.
+
+    pelvis_pred = (hauteur, g_x, g_y, g_z) avec g = R^T e_z la verticale dans le repere du bassin. On prend
+    R_pred = R_ref @ A, A la rotation minimale qui envoie g_pred sur g_ref: alors R_pred^T e_z = g_pred et le
+    lacet reste au plus pres de celui de la reference.
+    """
+    import pinocchio as pin
+    q = q_ref.copy()
+    q[:, 2] = pelvis_pred[:, 0]
+    for i in range(len(q)):
+        quat = pin.Quaternion(q_ref[i, 6], *q_ref[i, 3:6]).normalized()
+        r_ref = quat.toRotationMatrix()
+        g_ref, g_pred = r_ref.T[:, 2], pelvis_pred[i, 1:] / np.linalg.norm(pelvis_pred[i, 1:])
+        a = pin.Quaternion.FromTwoVectors(g_pred, g_ref).toRotationMatrix()
+        q[i, 3:7] = pin.Quaternion(r_ref @ a).coeffs()  # (x, y, z, w)
+    return q
+
+
+def load(subject, window, pelvis=False):
+    tag = "loso_pelvis" if pelvis else "loso"
+    pred_path = RESULTS / f"{tag}_{subject.lower()}" / f"window_{window}" / f"predictions_{subject}_real.npz"
     ref_path, = sorted(REAL_REFS.glob(f"{subject}_*_reference.npz"))
     with np.load(pred_path) as p, np.load(ref_path) as r:
         frames = p["frames"]
@@ -51,6 +79,8 @@ def load(subject, window):
         # angles predits (ordre canonique) -> ordre du npz / URDF; base flottante de la reference
         q_pred = q_ref.copy()
         q_pred[:, 7 + np.asarray(NPZ_TO_CANONICAL)] = p["q_pred"]
+        if pelvis:
+            q_pred[:, :7] = pelvis_from_prediction(q_ref, p["pelvis_pred"])[:, :7]
         err = np.abs(q_ref[:, 7 + np.asarray(NPZ_TO_CANONICAL)] - p["q_ref"]).max()
         assert err < 1e-4, f"q_ref des predictions et de la reference different ({err:.2e} rad)"
         ref = {k: r[k][frames].astype(float) for k in
@@ -68,8 +98,14 @@ def main():
     ap.add_argument("--anchor-feet", action="store_true",
                     help="recale le bassin predit pour poser ses pieds sur ceux de la reference "
                          "(transformation rigide, voir eval_loso_fk.anchor_base)")
-    ap.add_argument("--ik", choices=["feet", "feet_com"], default=None,
-                    help="affiche la prediction corrigee par ik_posthoc.py (bassin estime + angles ajustes)")
+    ap.add_argument("--ik", choices=["feet", "feet_com", "feet_com_init", "feet_com_prior"], default=None,
+                    help="affiche la prediction corrigee par ik_posthoc.py (bassin estime + angles ajustes); "
+                         "avec --pelvis, l'IK lancee sur le modele loso_pelvis (ik_posthoc.py --pelvis)")
+    ap.add_argument("--pelvis", action="store_true",
+                    help="modele loso_pelvis: bassin predit (hauteur + roulis/tangage), x/y et lacet de la reference")
+    ap.add_argument("--grfm-feet", action="store_true",
+                    help="avec --ik: IK dont les pieds sont estimes depuis les GRFM (ik_posthoc.py --feet-from-grfm), "
+                         "sans aucune cinematique de reference du sujet")
     ap.add_argument("--alpha", type=float, default=0.4, help="opacite des humains")
     ap.add_argument("--no-forces", action="store_true", help="n'affiche pas les forces de la reference")
     ap.add_argument("--speed", type=float, default=1.0, help="vitesse de lecture (1 = temps reel)")
@@ -81,28 +117,43 @@ def main():
     ap.add_argument("--no-open", action="store_true")
     args = ap.parse_args()
 
-    pred_path, ref_path, frames, q_ref, q_pred, ref, dt = load(args.subject, args.window)
+    if args.grfm_feet and not args.ik:
+        ap.error("--grfm-feet s'utilise avec --ik")
+    if args.pelvis and args.anchor_feet:
+        ap.error("--pelvis est incompatible avec --anchor-feet (il remplace le bassin)")
+    pred_path, ref_path, frames, q_ref, q_pred, ref, dt = load(args.subject, args.window, args.pelvis)
     model, collision, visual = load_model(URDF_DIR / f"{args.subject}_scaled.urdf")
     assert model.nq == q_ref.shape[1], f"nq modele {model.nq} != q {q_ref.shape[1]}"
     q_ref, q_pred = normalize_quat(q_ref), normalize_quat(q_pred)
     if args.ik:
-        ik_path = pred_path.parent / f"ik_{args.ik}.npz"
+        ik_path = pred_path.parent / f"ik_{args.ik}{'_grfmfeet' if args.grfm_feet else ''}.npz"
         if not ik_path.exists():
-            raise FileNotFoundError(f"{ik_path}: lancer d'abord python ik_posthoc.py")
+            raise FileNotFoundError(f"{ik_path}: lancer d'abord python ik_posthoc.py"
+                                    + (" --pelvis" if args.pelvis else "")
+                                    + (" --feet-from-grfm" if args.grfm_feet else ""))
         with np.load(ik_path) as z:
             assert np.array_equal(z["frames"], frames)
             q_pred = normalize_quat(z["q"].astype(float))
-        print(f"prediction apres IK ({args.ik}): bassin estime, sans la cinematique de reference")
+        print(f"prediction apres IK ({args.ik}): bassin estime, sans la cinematique de reference; pieds "
+              + ("estimes depuis les GRFM" if args.grfm_feet else "calibres sur la mocap (1re seconde)"))
     elif args.anchor_feet:
         from eval_loso_fk import anchor_base, contact_flags  # import local: eval_loso_fk importe ce module
         q_pred, resid = anchor_base(model, q_pred, q_ref, contact_flags(ref))
         print(f"bassin predit recale sur les pieds de la reference (residu moyen {resid.mean() * 100:.1f} cm)")
+    if args.pelvis and not args.ik:
+        import pinocchio as pin
+        dz = (q_pred[:, 2] - q_ref[:, 2]) * 100
+        tilt = [np.degrees(np.linalg.norm(pin.log3(
+            pin.Quaternion(a[6], *a[3:6]).toRotationMatrix().T @ pin.Quaternion(b[6], *b[3:6]).toRotationMatrix())))
+            for a, b in zip(q_ref, q_pred)]
+        print(f"bassin predit: hauteur RMSE {np.sqrt((dz ** 2).mean()):.1f} cm (biais {dz.mean():+.1f} cm), "
+              f"inclinaison {np.mean(tilt):.1f} deg en moyenne")
     q_pred[:, 0] += args.shift
     rmse = np.degrees(np.sqrt(((q_pred[:, 7:] - q_ref[:, 7:]) ** 2).mean(0))).mean()  # moyenne des RMSE par DDL
     print(f"reference (gris fonce): {ref_path.relative_to(REPO)}")
     print(f"prediction (bleu):      {pred_path.relative_to(REPO)}  | RMSE 29 DDL {rmse:.1f} deg")
     print(f"frames {frames[0]}-{frames[-1]} ({len(frames) * dt:.1f} s); base flottante = "
-          + (f"IK {args.ik}" if args.ik else "recalee sur les pieds" if args.anchor_feet else "reference"))
+          + (f"IK {args.ik}" if args.ik else "predite (hauteur + inclinaison)" if args.pelvis else "recalee sur les pieds" if args.anchor_feet else "reference"))
 
     viewer = meshcat.Visualizer()
     if not args.no_open:
