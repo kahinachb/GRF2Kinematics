@@ -6,6 +6,7 @@ training (results/fm_causal_bilateral/loso_<subject>/window_<W>/predictions_<Sub
 so no inference is rerun.
 
 Usage: python visualization/plot_loso_real_dof.py [--subject Jeremy] [--window 100]
+       python visualization/plot_loso_real_dof.py --tag loso_mixed --label "50/50 mix" --all
        (no --subject: a held-out subject is drawn at random)
 """
 import argparse
@@ -61,7 +62,7 @@ def figure(t, ref, pred, names, idx, ncols, title, path):
     fig.legend(h, l, loc="lower center", ncol=2, frameon=False, fontsize=9)
     fig.suptitle(f"{title}\nmean RMSE {np.nanmean(rmse):.2f}°, mean CC {np.nanmean(cc):.2f}",
                  x=0.01, ha="left", fontsize=11, color=INK)
-    fig.tight_layout(rect=(0, 0.025, 1, 0.98))
+    fig.tight_layout(rect=(0, 0.025, 1, 0.97))
     fig.savefig(path, dpi=150)
     plt.close(fig)
     print(f"{path}: mean RMSE {np.nanmean(rmse):.2f} deg, mean CC {np.nanmean(cc):.2f}")
@@ -72,14 +73,22 @@ def main():
     ap.add_argument("--subject", choices=SUBJECTS, default=None)
     ap.add_argument("--window", type=int, default=100)
     ap.add_argument("--results", type=Path, default=FM_BILATERAL)
+    ap.add_argument("--tag", default="loso", help="run lu : <tag>_<sujet> (ex. loso_mixed)")
+    ap.add_argument("--label", default=None, help="precision ajoutee au titre (ex. 'trained on the 50/50 mix')")
+    ap.add_argument("--all", action="store_true", help="les 7 sujets")
     args = ap.parse_args()
-    s = args.subject or random.choice(SUBJECTS)
-    d = args.results / f"loso_{s.lower()}" / f"window_{args.window}"
+    for s in (SUBJECTS if args.all else [args.subject or random.choice(SUBJECTS)]):
+        plot_subject(args, s)
+
+
+def plot_subject(args, s):
+    d = args.results / f"{args.tag}_{s.lower()}" / f"window_{args.window}"
     with np.load(d / f"predictions_{s}_real.npz") as z:
         ref, pred = np.degrees(z["q_ref"]), np.degrees(z["q_pred"])
         t, names = z["frames"] * DT, [str(n) for n in z["joint_names"]]
-    out = args.results / "figures" / "loso_real_dof"; out.mkdir(parents=True, exist_ok=True)
-    base = f"Causal FM, LOSO (W={args.window}): held-out subject {s}, full real trial"
+    out = args.results / "figures" / f"{args.tag}_real_dof"; out.mkdir(parents=True, exist_ok=True)
+    label = f", {args.label}" if args.label else ""
+    base = f"Causal FM, LOSO (W={args.window}{label})\nheld-out subject {s}, full real trial"
     # lower body: right leg in the left column, left leg in the right column
     lower = [j for pair in zip(range(0, 6), range(6, 12)) for j in pair]
     figure(t, ref, pred, names, lower, 2, f"{base}, lower body (12 DoF)", out / f"{s}_real_lower_body.png")
