@@ -80,6 +80,7 @@ Baseline : `python loso_ridge.py`.
 ```bash
 python analysis/make_loso_tables.py        # tableaux RMSE / CC par DDL et par fold -> loso_tables/
 python analysis/observability.py         # DDL observables : oracle Ridge reel vs posture constante vs FM
+python analysis/fm_multisample.py       # FM LOSO : moyenne de N tirages par frame (RMSE, rugosite), sans reentrainer
 python analysis/eval_loso_fk.py            # erreurs cartésiennes (pieds, mains), pénétration du sol, butées
 python analysis/ik_posthoc.py --feet-from-grfm   # IK post-hoc sans cinématique de référence (voir plus bas)
 ```
