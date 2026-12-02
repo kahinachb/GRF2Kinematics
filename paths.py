@@ -19,6 +19,12 @@ PROCESSED = DATA / "data" / "processed"                    # cinematique mesuree
 SUBJECTS_META = DATA / "Vinc"                              # <Sujet>/<Sujet>.yaml (masse, ...)
 URDF_DIR = DATA / "urdf_scaled" / "Vinc"                   # <Sujet>_scaled.urdf
 
+# Dataset bilateral DepthSpeed v2 : memes 7 sujets et splits, profondeur (70/90/110 deg), periode (2.5/3.5/5 s) et
+# posture (upright / hip_dominant) variees ; memes essais reels de reference que BILATERAL
+DEPTHSPEED_ROOT = DATA / "GRF2Kinematics_AllSubjects_3500_DepthSpeed_v2"
+DEPTHSPEED = DEPTHSPEED_ROOT / "GRF2Kinematics_bilateral"       # nouvelles variantes seules
+DEPTHSPEED_MIXED = DEPTHSPEED_ROOT / "GRF2Kinematics_mixed"     # 175 anciennes + 175 nouvelles variantes train par sujet
+
 # Anciens datasets (experiences precedentes)
 BILATERAL_CJ1000 = DATA / "GRF2Kinematics_Christine_Jovana_1000" / "GRF2Kinematics_bilateral"
 REAL_REFS_CJ = DATA / "GRF2Kine_real_refs"                 # essais reels Christine/Jovana (prepare_real_references.py)
