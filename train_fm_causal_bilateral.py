@@ -19,6 +19,10 @@ l'historique des GRFM, dernier token -> MLP de vitesse, Heun a 20 pas).
   sur les premieres repetitions de l'essai reel: le dernier tiers est le
   chiffre le plus propre.
 
+* --loss mse (ablation, #19): meme reseau (encodeur Transformer + tete MLP), mais regression directe : l'entree
+  bruitee x_t et le temps t de la tete sont fixes a 0, la tete sort directement les angles z-scores, perte MSE,
+  selection sur la MSE de validation, prediction deterministe. Meme nombre de parametres que le FM.
+
 * --predict-pelvis: le modele predit en plus 4 grandeurs de la pose du bassin, celles qui sont observables a
   partir des efforts au sol: sa hauteur au-dessus du sol et la verticale exprimee dans son repere (roulis et
   tangage par rapport a la gravite). La position horizontale et le lacet ne sont pas predits. Sorties dans
@@ -131,7 +135,15 @@ class Frames:
 
 
 # ---------------------------------------------------------------- metriques
-def fm_loss(model, cond, target, gen=None):
+def regress(model, cond):
+    """Prediction directe (--loss mse) : la tete du FM avec x_t = 0 et t = 0."""
+    z = torch.zeros((len(cond), model.out_dim), device=cond.device)
+    return model(z, torch.zeros(len(cond), device=cond.device), cond)
+
+
+def fm_loss(model, cond, target, gen=None, loss="fm"):
+    if loss == "mse":
+        return nn.functional.mse_loss(regress(model, cond), target)
     x0 = torch.randn(target.shape, generator=gen, device=target.device)
     t = torch.rand(len(target), generator=gen, device=target.device)
     xt = t[:, None] * target + (1 - t[:, None]) * x0
@@ -139,11 +151,12 @@ def fm_loss(model, cond, target, gen=None):
 
 
 @torch.no_grad()
-def predict(model, frames, steps, batch_size, stride, seed):
+def predict(model, frames, steps, batch_size, stride, seed, loss="fm"):
     torch.manual_seed(seed)
     model.eval(); refs, preds = [], []
     for cond, target in frames.iterate(batch_size, stride):
-        preds.append(heun(model, cond, steps).cpu().numpy()); refs.append(target.cpu().numpy())
+        pred = regress(model, cond) if loss == "mse" else heun(model, cond, steps)
+        preds.append(pred.cpu().numpy()); refs.append(target.cpu().numpy())
     return np.concatenate(refs), np.concatenate(preds)
 
 
@@ -201,7 +214,7 @@ def train_window(args, window, data, reals, stats, device):
         for cond, target in train.iterate(args.batch_size, args.frame_stride, True, offset):
             if len(target) < 2:
                 continue
-            loss = fm_loss(model, cond, target)
+            loss = fm_loss(model, cond, target, loss=args.loss)
             opt.zero_grad(set_to_none=True); loss.backward()
             nn.utils.clip_grad_norm_(model.parameters(), 1.); opt.step(); sched.step()
             ema.update(model); total += loss.item(); nb += 1
@@ -210,7 +223,7 @@ def train_window(args, window, data, reals, stats, device):
         model.load_state_dict(ema.shadow); model.eval()
         gen = torch.Generator(device=device).manual_seed(args.seed)
         with torch.no_grad():
-            vl = [fm_loss(model, c, t, gen).item() for c, t in val.iterate(args.batch_size, args.val_stride)]
+            vl = [fm_loss(model, c, t, gen, args.loss).item() for c, t in val.iterate(args.batch_size, args.val_stride)]
         vloss, tloss = float(np.mean(vl)), total / max(nb, 1)
         row = dict(epoch=epoch, train_loss=tloss, val_loss=vloss)
         if vloss < best:
@@ -221,7 +234,7 @@ def train_window(args, window, data, reals, stats, device):
         if args.eval_every and (epoch % args.eval_every == 0 or epoch == args.epochs - 1):
             for s in full:  # suivi uniquement, jamais utilise pour choisir le modele
                 ref, pred = predict(model, evals[(s, "real_full")], args.monitor_steps,
-                                    args.eval_batch_size, args.monitor_stride, args.seed)
+                                    args.eval_batch_size, args.monitor_stride, args.seed, args.loss)
                 summ = metrics(ref, pred, ym, ys)[2]
                 row[f"{s}_real_rmse_legs"] = summ["rmse_legs"]
                 if args.predict_pelvis:
@@ -240,7 +253,7 @@ def train_window(args, window, data, reals, stats, device):
     results = []
     for (s, domain), frames in evals.items():
         stride = args.eval_stride if domain == "synth_test" else 1
-        ref, pred = predict(model, frames, args.steps, args.eval_batch_size, stride, args.seed)
+        ref, pred = predict(model, frames, args.steps, args.eval_batch_size, stride, args.seed, args.loss)
         rmse, cc, summ = metrics(ref, pred, ym, ys)
         role = "test" if s == args.test_subject else "train"
         results.append(dict(window=window, subject=s, role=role, domain=domain, best_epoch=ckpt["epoch"], **summ))
@@ -278,6 +291,8 @@ def parse_args():
                    help="Divise les GRFM par le Fz total moyen de chaque enregistrement.")
     p.add_argument("--predict-pelvis", action="store_true",
                    help="Predit aussi la hauteur du bassin et son inclinaison par rapport a la gravite (4 sorties).")
+    p.add_argument("--loss", choices=["fm", "mse"], default="fm",
+                   help="fm : flow matching (defaut) ; mse : meme reseau en regression directe (ablation)")
     p.add_argument("--epochs", type=int, default=100)
     p.add_argument("--batch-size", type=int, default=512)
     p.add_argument("--frame-stride", type=int, default=10,

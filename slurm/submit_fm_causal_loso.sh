@@ -7,6 +7,7 @@
 #   PELVIS=1 sh slurm/submit_fm_causal_loso.sh --gpu 1                         # predit aussi hauteur + inclinaison du bassin
 #   SYNTH=/datasets/GRF2Kine/GRF2Kinematics_AllSubjects_3500_DepthSpeed_v2/GRF2Kinematics_mixed \
 #     RUN_TAG=loso_mixed sh slurm/submit_fm_causal_loso.sh --gpu 1             # autre dataset, resultats dans loso_mixed_<sujet>/
+#   LOSS=mse sh slurm/submit_fm_causal_loso.sh --gpu 1                         # ablation : meme reseau en regression MSE, loso_mse_<sujet>/
 #   SYNTH=/datasets/GRF2Kine/GRF2Kinematics_AllSubjects_5600_ContinuousDepth_90_110/GRF2Kinematics_bilateral \
 #     RUN_TAG=loso_contdepth sh slurm/submit_fm_causal_loso.sh --gpu 1         # ContinuousDepth 90-110 seul
 #   SYNTH=/datasets/GRF2Kine/GRF2Kinematics_combined_original_ContinuousDepth \
@@ -36,6 +37,8 @@ TEST_SUBJECTS=${TEST_SUBJECTS:-"Christine Jovana Jeremy Maria Serge Subject1 Vin
 WINDOWS=${WINDOWS:-"100"}
 PELVIS=${PELVIS:-0}
 if [ "$PELVIS" = "1" ]; then TAG="loso_pelvis"; EXTRA="--predict-pelvis"; else TAG="loso"; EXTRA=""; fi
+LOSS=${LOSS:-fm}
+if [ "$LOSS" != "fm" ]; then TAG="${TAG}_$LOSS"; EXTRA="$EXTRA --loss $LOSS"; fi
 TAG=${RUN_TAG:-$TAG}
 echo "donnees synthetiques: $SYNTH -> results/fm_causal_bilateral/${TAG}_<sujet>/"
 
