@@ -62,9 +62,9 @@ def md(df, fmt="{:.2f}"):
     return "\n".join(out)
 
 
-def scores(ref, pred, groups):
+def scores(ref, pred, groups, cc=True):
     rmse = np.sqrt(((pred - ref) ** 2).mean(0))
-    cc = correlation_columns(ref, pred) if pred.std(0).min() > 1e-9 else np.full(ref.shape[1], np.nan)
+    cc = correlation_columns(ref, pred) if cc else np.full(ref.shape[1], np.nan)  # no CC for a constant
     return {**{f"rmse_{g}": rmse[i].mean() for g, i in groups.items()},
             **{f"cc_{g}": np.nanmean(cc[i]) for g, i in groups.items()}}
 
@@ -101,7 +101,7 @@ def main():
         const = np.concatenate([reals[o] for o in SUBJECTS if o != s]).mean(0)
         ref = reals[s][frames]
         rows.append(dict(subject=s, model="Constant mean posture (6 training subjects)",
-                         **scores(ref, np.broadcast_to(const, ref.shape), groups)))
+                         **scores(ref, np.broadcast_to(const, ref.shape), groups, cc=False)))
     per_fold = pd.DataFrame(rows)
     order = [r["label"] for r in runs] + ["Constant mean posture (6 training subjects)"]
     mean = per_fold.groupby("model", sort=False).mean(numeric_only=True).reindex(order)
