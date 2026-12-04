@@ -25,6 +25,13 @@ DEPTHSPEED_ROOT = DATA / "GRF2Kinematics_AllSubjects_3500_DepthSpeed_v2"
 DEPTHSPEED = DEPTHSPEED_ROOT / "GRF2Kinematics_bilateral"       # nouvelles variantes seules
 DEPTHSPEED_MIXED = DEPTHSPEED_ROOT / "GRF2Kinematics_mixed"     # 175 anciennes + 175 nouvelles variantes train par sujet
 
+# Dataset ContinuousDepth 90-110 : memes 7 sujets et essais reels, 800 variantes par sujet (560/120/120), profondeur
+# continue 90-110 deg, periode 2.6-5.2 s, tempo (varied / slow_low_force) et posture (upright / hip_dominant)
+CONTDEPTH_ROOT = DATA / "GRF2Kinematics_AllSubjects_5600_ContinuousDepth_90_110"
+CONTDEPTH = CONTDEPTH_ROOT / "GRF2Kinematics_bilateral"         # nouvelles variantes seules
+# Original + ContinuousDepth sans rien retirer (process_data/make_combined_split.py) : 350 + 560 variantes train par sujet
+COMBINED_ORIG_CONTDEPTH = DATA / "GRF2Kinematics_combined_original_ContinuousDepth"
+
 # Anciens datasets (experiences precedentes)
 BILATERAL_CJ1000 = DATA / "GRF2Kinematics_Christine_Jovana_1000" / "GRF2Kinematics_bilateral"
 REAL_REFS_CJ = DATA / "GRF2Kine_real_refs"                 # essais reels Christine/Jovana (prepare_real_references.py)

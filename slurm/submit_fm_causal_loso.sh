@@ -7,6 +7,10 @@
 #   PELVIS=1 sh slurm/submit_fm_causal_loso.sh --gpu 1                         # predit aussi hauteur + inclinaison du bassin
 #   SYNTH=/datasets/GRF2Kine/GRF2Kinematics_AllSubjects_3500_DepthSpeed_v2/GRF2Kinematics_mixed \
 #     RUN_TAG=loso_mixed sh slurm/submit_fm_causal_loso.sh --gpu 1             # autre dataset, resultats dans loso_mixed_<sujet>/
+#   SYNTH=/datasets/GRF2Kine/GRF2Kinematics_AllSubjects_5600_ContinuousDepth_90_110/GRF2Kinematics_bilateral \
+#     RUN_TAG=loso_contdepth sh slurm/submit_fm_causal_loso.sh --gpu 1         # ContinuousDepth 90-110 seul
+#   SYNTH=/datasets/GRF2Kine/GRF2Kinematics_combined_original_ContinuousDepth \
+#     RUN_TAG=loso_combined sh slurm/submit_fm_causal_loso.sh --gpu 1          # original + ContinuousDepth (make_combined_split.py)
 #
 # Donnees attendues (rsync vers /pfcalcul/datasets/GRF2Kine, vues comme /datasets/GRF2Kine dans le job):
 #   /datasets/GRF2Kine/GRF2Kinematics_AllSubjects_3500_complete/GRF2Kinematics_bilateral
