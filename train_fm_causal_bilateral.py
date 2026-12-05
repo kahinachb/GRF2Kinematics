@@ -28,6 +28,10 @@ l'historique des GRFM, dernier token -> MLP de vitesse, Heun a 20 pas).
   tangage par rapport a la gravite). La position horizontale et le lacet ne sont pas predits. Sorties dans
   results/fm_causal_bilateral/loso_pelvis_<sujet>.
 
+* --frame-weights et --match-updates-source (#20, experience « pilot ») : perte de chaque fenetre ponderee selon sa
+  frame cible (debout / squat, poids du split de process_data/make_pilot_split.py), et meme nombre de mises a jour
+  de l'optimiseur que le controle entraine sur les seules variantes `original`.
+
 Les essais reels viennent de prepare_real_references_all.py (--real-root).
 
 Exemples:
@@ -82,19 +86,33 @@ def to_xy(z, prefix, moment, bw_normalize, pelvis=False):
     return x, y
 
 
-def load_split(root, subjects, moment, bw, splits=("train", "validation", "test"), pelvis=False):
+STANDING_KNEE = np.pi / 12  # genou droit < 15 deg : frame « debout » (poids de perte, #20)
+
+
+def frame_weights(z, row):
+    """Poids de perte par frame (#20) : standing_weight si l'angle brut du genou droit (lu par nom dans
+    q_columns_json) est sous 15 deg, squat_weight sinon. Poids 1 si le split n'a pas ces colonnes."""
+    knee = np.asarray(z["q"])[:, json.loads(str(z["q_columns_json"])).index("Rknee_flex_ext")]
+    standing, squat = float(row.get("standing_weight") or 1), float(row.get("squat_weight") or 1)
+    return np.where(knee < STANDING_KNEE, standing, squat).astype(np.float32)
+
+
+def load_split(root, subjects, moment, bw, splits=("train", "validation", "test"), pelvis=False, meta=False):
+    """{(split, sujet): [(x, y), ...]} ; avec meta=True : [(x, y, poids par frame, source), ...], la source etant la
+    colonne `source` du split (vide si absente)."""
     rows = list(csv.DictReader(open(root / "variant_splits.csv")))
     out = {}
     for split in splits:
         for s in subjects:
-            files = [root / r["file"] for r in rows if r["subject"] == s and r["split"] == split]
-            if not files:
+            sel = [r for r in rows if r["subject"] == s and r["split"] == split]
+            if not sel:
                 raise FileNotFoundError(f"Aucune variante {split} pour {s} dans {root}")
-            print(f"chargement {s}/{split}: {len(files)} fichiers...", flush=True)
+            print(f"chargement {s}/{split}: {len(sel)} fichiers...", flush=True)
             arrays = []
-            for f in files:
-                with np.load(f) as z:
-                    arrays.append(to_xy(z, "grfm_", moment, bw, pelvis))
+            for r in sel:
+                with np.load(root / r["file"]) as z:
+                    xy = to_xy(z, "grfm_", moment, bw, pelvis)
+                    arrays.append((*xy, frame_weights(z, r), r.get("source", "")) if meta else xy)
             out[(split, s)] = arrays
     return out
 
@@ -106,32 +124,39 @@ def load_real(real_root, subject, moment, bw, pelvis=False):
 
 
 class Frames:
-    """Enregistrements concatenes sur le device; fenetres construites par indexation."""
+    """Enregistrements concatenes sur le device; fenetres construites par indexation.
+
+    Un enregistrement est (x, y) ou (x, y, poids par frame, ...) : les poids (1 par defaut) ne servent que si
+    iterate(..., weights=True)."""
 
     def __init__(self, recordings, window, stats, device, first=0, last_fraction=None):
         xm, xs, ym, ys = stats
-        xs_, ys_, idx, offset = [], [], [], 0
-        for x, y in recordings:
+        xs_, ys_, ws_, idx, offset = [], [], [], [], 0
+        for rec in recordings:
+            x, y = rec[:2]
             n = len(x)
             start = max(window - 1, first)
             if last_fraction is not None:
                 start = max(start, int(n * (1 - last_fraction)))
             idx.append(np.arange(start, n) + offset)
             xs_.append((x - xm) / xs); ys_.append((y - ym) / ys); offset += n
+            ws_.append(rec[2] if len(rec) > 2 else np.ones(n, np.float32))
         self.x = torch.from_numpy(np.concatenate(xs_)).float().to(device)
         self.y = torch.from_numpy(np.concatenate(ys_)).float().to(device)
+        self.w = torch.from_numpy(np.concatenate(ws_)).float().to(device)
         self.idx = torch.from_numpy(np.concatenate(idx)).long().to(device)
         self.lags = torch.arange(-window + 1, 1, device=device)
 
-    def batch(self, t):
-        return self.x[t[:, None] + self.lags], self.y[t]
+    def batch(self, t, weights=False):
+        out = self.x[t[:, None] + self.lags], self.y[t]
+        return (*out, self.w[t]) if weights else out
 
-    def iterate(self, batch_size, stride=1, shuffle=False, offset=0):
+    def iterate(self, batch_size, stride=1, shuffle=False, offset=0, weights=False):
         idx = self.idx[offset::stride]
         if shuffle:
             idx = idx[torch.randperm(len(idx), device=idx.device)]
         for i in range(0, len(idx), batch_size):
-            yield self.batch(idx[i:i + batch_size])
+            yield self.batch(idx[i:i + batch_size], weights)
 
 
 # ---------------------------------------------------------------- metriques
@@ -141,13 +166,19 @@ def regress(model, cond):
     return model(z, torch.zeros(len(cond), device=cond.device), cond)
 
 
-def fm_loss(model, cond, target, gen=None, loss="fm"):
+def fm_loss(model, cond, target, gen=None, loss="fm", weight=None):
+    """Perte FM (ou MSE directe). weight : poids par fenetre (#20), qui multiplie la MSE de la fenetre avant la
+    moyenne du batch ; None = moyenne simple (identique au calcul d'origine)."""
     if loss == "mse":
-        return nn.functional.mse_loss(regress(model, cond), target)
-    x0 = torch.randn(target.shape, generator=gen, device=target.device)
-    t = torch.rand(len(target), generator=gen, device=target.device)
-    xt = t[:, None] * target + (1 - t[:, None]) * x0
-    return nn.functional.mse_loss(model(xt, t, cond), target - x0)
+        pred, goal = regress(model, cond), target
+    else:
+        x0 = torch.randn(target.shape, generator=gen, device=target.device)
+        t = torch.rand(len(target), generator=gen, device=target.device)
+        xt = t[:, None] * target + (1 - t[:, None]) * x0
+        pred, goal = model(xt, t, cond), target - x0
+    if weight is None:
+        return nn.functional.mse_loss(pred, goal)
+    return (weight * ((pred - goal) ** 2).mean(1)).mean()
 
 
 @torch.no_grad()
@@ -202,22 +233,36 @@ def train_window(args, window, data, reals, stats, device):
                             out_dim=N_ANGLES + (len(PELVIS_NAMES) if args.predict_pelvis else 0)).to(device)
     ema = EMA(model, args.ema)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
-    n_steps = args.epochs * (len(train.idx) // args.frame_stride // args.batch_size + 1)
+    steps_per_epoch = len(train.idx) // args.frame_stride // args.batch_size + 1
+    n_steps, n_epochs = args.epochs * steps_per_epoch, args.epochs
+    if args.match_updates_source:  # #20 : autant de mises a jour que le controle entraine sur cette seule source
+        ctrl = [r for s in args.subjects for r in data[("train", s)] if r[3] == args.match_updates_source]
+        if not ctrl:
+            raise ValueError(f"aucune variante train de source {args.match_updates_source!r} dans {args.data_root}")
+        ctrl_frames = sum(max(len(r[0]) - (window - 1), 0) for r in ctrl)
+        n_steps = args.epochs * (ctrl_frames // args.frame_stride // args.batch_size + 1)
+        n_epochs = -(-n_steps // steps_per_epoch)
+        print(f"[W={window}] mises a jour alignees sur le controle ({args.match_updates_source}, {len(ctrl)} "
+              f"variantes, {ctrl_frames} frames) : {n_steps} mises a jour, {n_epochs} epochs", flush=True)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, args.lr, total_steps=n_steps, pct_start=.05)
     print(f"[W={window}] train={len(train.idx)} frames, val={len(val.idx)}, "
-          f"{sum(p.numel() for p in model.parameters()) / 1e6:.2f}M params", flush=True)
+          f"{sum(p.numel() for p in model.parameters()) / 1e6:.2f}M params"
+          + (", perte ponderee debout / squat" if args.frame_weights else ""), flush=True)
 
-    best, history = float("inf"), []
-    for epoch in range(args.epochs):
+    best, history, n_updates = float("inf"), [], 0
+    for epoch in range(n_epochs):
         tic = time.time(); model.train(); total, nb = 0., 0
         offset = int(torch.randint(args.frame_stride, (1,)))
-        for cond, target in train.iterate(args.batch_size, args.frame_stride, True, offset):
+        for batch in train.iterate(args.batch_size, args.frame_stride, True, offset, weights=args.frame_weights):
+            cond, target = batch[:2]
             if len(target) < 2:
                 continue
-            loss = fm_loss(model, cond, target, loss=args.loss)
+            if n_updates == n_steps:  # derniere epoch tronquee (--match-updates-source)
+                break
+            loss = fm_loss(model, cond, target, loss=args.loss, weight=batch[2] if args.frame_weights else None)
             opt.zero_grad(set_to_none=True); loss.backward()
             nn.utils.clip_grad_norm_(model.parameters(), 1.); opt.step(); sched.step()
-            ema.update(model); total += loss.item(); nb += 1
+            ema.update(model); total += loss.item(); nb += 1; n_updates += 1
 
         raw = {k: v.detach().clone() for k, v in model.state_dict().items()}
         model.load_state_dict(ema.shadow); model.eval()
@@ -231,7 +276,7 @@ def train_window(args, window, data, reals, stats, device):
             torch.save({"model": model.state_dict(), "window": window, "epoch": epoch, "args": vars(args),
                         "stats": {k: v.tolist() for k, v in zip(("xm", "xs", "ym", "ys"), stats)}},
                        out / "best.pth")
-        if args.eval_every and (epoch % args.eval_every == 0 or epoch == args.epochs - 1):
+        if args.eval_every and (epoch % args.eval_every == 0 or epoch == n_epochs - 1):
             for s in full:  # suivi uniquement, jamais utilise pour choisir le modele
                 ref, pred = predict(model, evals[(s, "real_full")], args.monitor_steps,
                                     args.eval_batch_size, args.monitor_stride, args.seed, args.loss)
@@ -294,6 +339,13 @@ def parse_args():
     p.add_argument("--loss", choices=["fm", "mse"], default="fm",
                    help="fm : flow matching (defaut) ; mse : meme reseau en regression directe (ablation)")
     p.add_argument("--epochs", type=int, default=100)
+    p.add_argument("--frame-weights", action="store_true",
+                   help="#20 : perte de chaque fenetre multipliee par le poids debout / squat de sa frame cible "
+                        "(colonnes standing_weight / squat_weight du split, genou droit brut < 15 deg = debout). "
+                        "Validation non ponderee.")
+    p.add_argument("--match-updates-source", default=None,
+                   help="#20 : nombre total de mises a jour = celui de --epochs epochs sur les seules variantes train "
+                        "de cette source (colonne source du split, ex. original) ; la derniere epoch est tronquee.")
     p.add_argument("--batch-size", type=int, default=512)
     p.add_argument("--frame-stride", type=int, default=10,
                    help="Sous-echantillonnage des frames par epoch (decalage aleatoire a chaque epoch).")
@@ -333,15 +385,17 @@ def main():
     device = torch.device(args.device)
     print(f"device={device}" + (f" ({torch.cuda.get_device_name(device)})" if device.type == "cuda" else
                                 " -- ATTENTION: pas de GPU, l'entrainement sera tres lent"), flush=True)
-    data = load_split(args.data_root, args.subjects, args.moment, args.bw_normalize, pelvis=args.predict_pelvis)
+    meta = args.frame_weights or bool(args.match_updates_source)  # poids par frame et source de chaque variante
+    data = load_split(args.data_root, args.subjects, args.moment, args.bw_normalize, pelvis=args.predict_pelvis,
+                      meta=meta)
     evaluated = list(args.subjects)
     if args.test_subject is not None:  # sujet test: seulement ses variantes test, jamais train/validation
         data.update(load_split(args.data_root, [args.test_subject], args.moment, args.bw_normalize, ("test",),
                                pelvis=args.predict_pelvis))
         evaluated.append(args.test_subject)
     reals = {s: load_real(args.real_root, s, args.moment, args.bw_normalize, args.predict_pelvis) for s in evaluated}
-    X = np.concatenate([x for s in args.subjects for x, _ in data[("train", s)]])
-    Y = np.concatenate([y for s in args.subjects for _, y in data[("train", s)]])
+    X = np.concatenate([r[0] for s in args.subjects for r in data[("train", s)]])
+    Y = np.concatenate([r[1] for s in args.subjects for r in data[("train", s)]])
     stats = (X.mean(0), X.std(0) + 1e-6, Y.mean(0), Y.std(0) + 1e-6)
     del X, Y
     print(f"subjects={args.subjects} test_subject={args.test_subject} moment={args.moment} bw={args.bw_normalize} " +

@@ -12,6 +12,10 @@
 #     RUN_TAG=loso_contdepth sh slurm/submit_fm_causal_loso.sh --gpu 1         # ContinuousDepth 90-110 seul
 #   SYNTH=/datasets/GRF2Kine/GRF2Kinematics_combined_original_ContinuousDepth \
 #     RUN_TAG=loso_combined sh slurm/submit_fm_causal_loso.sh --gpu 1          # original + ContinuousDepth (make_combined_split.py)
+#   SYNTH=/datasets/GRF2Kine/GRF2Kinematics_pilot_weighted RUN_TAG=loso_pilot \
+#     FM_OPTS="--frame-weights --match-updates-source original" \
+#     sh slurm/submit_fm_causal_loso.sh --gpu 1                                # #20 : 350 originales + 35 pilot, perte ponderee
+#   FM_OPTS="--seed 1" RUN_TAG=loso_seed1 sh slurm/submit_fm_causal_loso.sh --gpu 1   # autre seed (options libres)
 #
 # Donnees attendues (rsync vers /pfcalcul/datasets/GRF2Kine, vues comme /datasets/GRF2Kine dans le job):
 #   /datasets/GRF2Kine/GRF2Kinematics_AllSubjects_3500_complete/GRF2Kinematics_bilateral
@@ -40,6 +44,7 @@ if [ "$PELVIS" = "1" ]; then TAG="loso_pelvis"; EXTRA="--predict-pelvis"; else T
 LOSS=${LOSS:-fm}
 if [ "$LOSS" != "fm" ]; then TAG="${TAG}_$LOSS"; EXTRA="$EXTRA --loss $LOSS"; fi
 TAG=${RUN_TAG:-$TAG}
+EXTRA="$EXTRA ${FM_OPTS:-}"
 echo "donnees synthetiques: $SYNTH -> results/fm_causal_bilateral/${TAG}_<sujet>/"
 
 for subject in $TEST_SUBJECTS; do

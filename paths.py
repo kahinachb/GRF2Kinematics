@@ -31,6 +31,9 @@ CONTDEPTH_ROOT = DATA / "GRF2Kinematics_AllSubjects_5600_ContinuousDepth_90_110"
 CONTDEPTH = CONTDEPTH_ROOT / "GRF2Kinematics_bilateral"         # nouvelles variantes seules
 # Original + ContinuousDepth sans rien retirer (process_data/make_combined_split.py) : 350 + 560 variantes train par sujet
 COMBINED_ORIG_CONTDEPTH = DATA / "GRF2Kinematics_combined_original_ContinuousDepth"
+# #20 : 350 originales + 35 « pilot » ContinuousDepth par sujet en train, poids de perte debout / squat ; validation et
+# test originaux (process_data/make_pilot_split.py, index DATA/Kahina_flow_matching_handoff/)
+PILOT_WEIGHTED = DATA / "GRF2Kinematics_pilot_weighted"
 
 # Anciens datasets (experiences precedentes)
 BILATERAL_CJ1000 = DATA / "GRF2Kinematics_Christine_Jovana_1000" / "GRF2Kinematics_bilateral"
