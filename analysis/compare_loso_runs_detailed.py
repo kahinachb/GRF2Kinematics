@@ -321,7 +321,8 @@ def main():
             bank = {"original": [], "new": []}
             for r in rows_s:
                 if r["subject"] != s and r["split"] == "train":
-                    bank["original" if "Original_training_subset" in r["file"] else "new"].append(r["file"])
+                    orig = r["source"] == "original" if r.get("source") else "Original_training_subset" in r["file"]
+                    bank["original" if orig else "new"].append(r["file"])
             out = {"held-out": s}
             allx = {}
             for k, files in bank.items():
