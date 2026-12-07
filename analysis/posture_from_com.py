@@ -26,7 +26,15 @@ Variantes :
   * est_c     : pieds + a priori + c* estime a partir des GRFM seules (variante zupt_stand de
                 analysis/centroidal_from_grfm.py), meme sigma de 0,5 cm. Un sigma lache sur z (3 cm) laisse
                 l'a priori ramener la profondeur vers la moyenne (Christine : jambes 9,4 deg au lieu de 4,7 deg).
-                Chaine complete, sans apprentissage au-dela de l'a priori.
+                Chaine complete, sans apprentissage au-dela de l'a priori ;
+  * true_c_cop, est_c_cop : idem true_c et est_c, mais la pose des pieds est tiree des GRFM (feet_from_cop), sans
+                mocap : le CoP moyen de chaque pied est au barycentre de ses marqueurs de semelle (talon, orteil,
+                5e metatarse), semelle a plat a 3 cm du sol, les deux pieds orientes perpendiculairement a la droite
+                qui joint les deux CoP moyens. Cette pose brute est ensuite corrigee par le decalage moyen (par pied,
+                dans le repere du pied) entre pose brute et pose mocap des 6 autres sujets (LOSO, comme l'a priori) :
+                ouverture des pieds (~14 deg) et position du CoP moyen le long du pied. Sans cette correction,
+                jambes 12,3 deg (true_c_cop) et 16,7 deg (est_c_cop). La geometrie du pied vient du modele mis a
+                l'echelle.
 
 Evaluation comme le rapport LOSO du FM : essai reel complet a partir de la frame --first-eval-frame, RMSE et CC par
 DDL, moyennes par ensemble (jambes, haut du corps, 29, DDL observables). Le FM (loso_per_dof.csv) est rappele.
@@ -47,18 +55,82 @@ import pinocchio as pin
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO), str(REPO / "visualization"), str(REPO / "analysis")]
-from centroidal_from_grfm import G, estimate, standing_height, static_mask  # noqa: E402
+from centroidal_from_grfm import G, MARKER_HEIGHT, estimate, standing_height, static_mask  # noqa: E402
 from paths import FM_BILATERAL, REAL_REFS, RESULTS, URDF_DIR  # noqa: E402
 from train_linear_christine_npz import JOINT_NAMES, NPZ_TO_CANONICAL, correlation_columns  # noqa: E402
 from viz_synth_bilateral import load_model, normalize_quat  # noqa: E402
 
 SUBJECTS = ["Christine", "Jovana", "Jeremy", "Maria", "Serge", "Subject1", "Vincent"]
-VARIANTS = ["mean", "feet_only", "true_c", "est_c"]
+VARIANTS = ["mean", "feet_only", "true_c", "est_c", "true_c_cop", "est_c_cop"]
 FEET = ["left_foot", "right_foot"]
-SIGMA_C = {"true_c": np.array([0.005, 0.005, 0.005]), "est_c": np.array([0.005, 0.005, 0.005])}
+SIGMA_C = {v: np.array([0.005, 0.005, 0.005]) for v in ("true_c", "est_c", "true_c_cop", "est_c_cop")}
+SOLE = {"left_foot": ["L_calc_study", "L_toe_study", "L_5meta_study"],
+        "right_foot": ["r_calc_study", "r_toe_study", "r_5meta_study"]}
 SIGMA_FOOT = np.r_[[0.005] * 3, [np.radians(1)] * 3]          # m, rad
 SIGMA_STEP = np.r_[[0.02] * 3, [np.radians(5)] * 3, [np.radians(5)] * 29]
 PRIOR_JITTER = np.radians(1) ** 2
+
+
+def sole_frame(points, up_hint):
+    """Repere de semelle : origine au barycentre (talon, orteil, 5e meta), x talon -> orteil, z normale au plan."""
+    o = points.mean(0)
+    n = np.cross(points[1] - points[0], points[2] - points[0])
+    n = n / np.linalg.norm(n) * np.sign(n @ up_hint)
+    x = points[1] - points[0]
+    x = x - (x @ n) * n
+    x /= np.linalg.norm(x)
+    return pin.SE3(np.column_stack([x, np.cross(n, x), n]), o)
+
+
+def feet_from_cop(model, z, weight):
+    """Pose des deux pieds a partir des GRFM seules (voir le docstring) ; renvoie [gauche, droite]."""
+    data = model.createData()
+    pin.framesForwardKinematics(model, data, pin.neutral(model))
+    cops = []
+    for side in ("left", "right"):
+        w = z[f"grfm_{side}_origin_world"].astype(float)
+        ok = w[:, 2] > 0.2 * weight
+        cops.append(np.c_[-w[ok, 4] / w[ok, 2], w[ok, 3] / w[ok, 2]].mean(0))
+    lr = np.r_[cops[0] - cops[1], 0]
+    fwd = np.cross(lr, [0, 0, 1])
+    fwd /= np.linalg.norm(fwd)
+    R_world = np.column_stack([fwd, np.cross([0, 0, 1], fwd), [0, 0, 1]])
+    feet = []
+    for name, cop in zip(FEET, cops):
+        fid = model.getFrameId(name)
+        pts = np.array([data.oMf[model.getFrameId(m)].translation for m in SOLE[name]])
+        S = sole_frame(pts, data.oMf[fid].translation - pts.mean(0))
+        local = S.actInv(data.oMf[fid])                   # pied dans le repere de semelle (geometrie du modele)
+        feet.append(pin.SE3(R_world, np.r_[cop, MARKER_HEIGHT]) * local)
+    return feet
+
+
+def mocap_feet(model, q, step=1):
+    data = model.createData()
+    poses = [[], []]
+    for t in range(0, len(q), step):
+        pin.framesForwardKinematics(model, data, q[t])
+        for k, name in enumerate(FEET):
+            poses[k].append(data.oMf[model.getFrameId(name)].copy())
+    return [mean_pose(p) for p in poses]
+
+
+def cop_correction(others):
+    """Decalage moyen, par pied, de la pose brute feet_from_cop vers la pose mocap, sur les autres sujets."""
+    offs = [[], []]
+    for o in others:
+        model, _, _ = load_model(URDF_DIR / f"{o}_scaled.urdf")
+        q, Wr, _ = load_ref(o)
+        path, = sorted(REAL_REFS.glob(f"{o}_*_reference.npz"))
+        raw = feet_from_cop(model, np.load(path), Wr[:, 2].mean())
+        for k, (e, r) in enumerate(zip(raw, mocap_feet(model, q, 20))):
+            offs[k].append(e.actInv(r))
+    return [mean_pose(o) for o in offs]
+
+
+def pose_error(est, ref):
+    d = ref.actInv(est)
+    return 100 * np.abs(est.translation - ref.translation), np.degrees(np.linalg.norm(pin.log3(d.rotation)))
 
 
 def load_ref(s):
@@ -146,11 +218,17 @@ def run(s, variants, args):
             feet_poses[k].append(data.oMf[fid].copy())
     feet = [mean_pose(p) for p in feet_poses]
     m = Wr[:, 2].mean() / G
+    path, = sorted(REAL_REFS.glob(f"{s}_*_reference.npz"))
+    raw = feet_from_cop(model, np.load(path), m * G)
+    feet_cop = [e * d for e, d in zip(raw, cop_correction(others))]
+    foot_err = []
+    for name, e0, e, r in zip(FEET, raw, feet_cop, feet):
+        (d0, a0), (d1, a1) = pose_error(e0, r), pose_error(e, r)
+        foot_err.append(dict(subject=s, foot=name, raw_dist_cm=np.linalg.norm(d0), raw_angle_deg=a0,
+                             dx_cm=d1[0], dy_cm=d1[1], dz_cm=d1[2], angle_deg=a1))
     static = static_mask(Wr[:, :3], m * G, dt)
     c_est, _ = estimate(Wr, m, static, dt, "zupt_stand", c_true, standing_height(model))
-    targets = {"feet_only": None, "true_c": c_true, "est_c": c_est}
-
-    q_init = np.r_[(feet[0].translation + feet[1].translation) / 2 + [0, 0, 0.9], quat0, mu]
+    targets = {"feet_only": None, "true_c": c_true, "est_c": c_est, "true_c_cop": c_true, "est_c_cop": c_est}
     out = {}
     for v in variants:
         t0 = time.time()
@@ -158,7 +236,9 @@ def run(s, variants, args):
             q_est = q_ref.copy()
             q_est[:, 7:] = mu
         else:
-            solver = Solver(model, feet, mu, W, SIGMA_C.get(v))
+            fv = feet_cop if v.endswith("_cop") else feet
+            q_init = np.r_[(fv[0].translation + fv[1].translation) / 2 + [0, 0, 0.9], quat0, mu]
+            solver = Solver(model, fv, mu, W, SIGMA_C.get(v))
             c = targets[v]
             q_est = np.zeros_like(q_ref)
             q_cold = solver.solve(q_init.copy(), None if c is None else c[0], None, 200)
@@ -171,7 +251,7 @@ def run(s, variants, args):
         np.savez(args.out / f"{s}_{v}.npz", q=q_est, q_ref=q_ref)
         out[v] = q_est
         print(f"  {s} {v}: {time.time() - t0:.0f} s", flush=True)
-    return out, q_ref
+    return out, q_ref, foot_err
 
 
 def scores(s, out, q_ref, first):
@@ -230,13 +310,22 @@ def main():
 
     obs = pd.read_csv(FM_BILATERAL / "loso_tables" / "observability_summary.csv", index_col=0).observable
     observable = list(obs[obs].index)
-    dfs = []
+    dfs, feet_err = [], []
     for s in args.subjects:
-        out, q_ref = run(s, args.variants, args)
+        out, q_ref, fe = run(s, args.variants, args)
+        feet_err += fe
         dfs.append(scores(s, out, q_ref, args.first_eval_frame))
         pd.concat(dfs).to_csv(args.out / "posture_from_com.csv", index=False, float_format="%.4f")
     df = pd.concat(dfs, ignore_index=True)
     lines, fl, dl = summary(df, observable)
+    fe = pd.DataFrame(feet_err)
+    fe.to_csv(args.out / "feet_from_cop.csv", index=False, float_format="%.3f")
+    ft = ["| subject | foot | raw: distance (cm) | raw: rotation (deg) | corrected: abs dx (cm) | abs dy (cm) | "
+          "abs dz (cm) | rotation (deg) |", "|---|---|---:|---:|---:|---:|---:|---:|"]
+    ft += [f"| {r.subject} | {r.foot} | {r.raw_dist_cm:.1f} | {r.raw_angle_deg:.1f} | {r.dx_cm:.1f} | {r.dy_cm:.1f} | "
+           f"{r.dz_cm:.1f} | {r.angle_deg:.1f} |" for r in fe.itertuples()]
+    ft.append(f"| **mean** | | {fe.raw_dist_cm.mean():.1f} | {fe.raw_angle_deg.mean():.1f} | {fe.dx_cm.mean():.1f} | "
+              f"{fe.dy_cm.mean():.1f} | {fe.dz_cm.mean():.1f} | {fe.angle_deg.mean():.1f} |")
     text = f"""# Posture from the centre of mass (experiment 1)
 
 Script: `analysis/posture_from_com.py`. Per-frame MAP of the posture (pelvis + 29 angles) under: feet on the
@@ -249,6 +338,11 @@ from the prior posture; the one with the lower cost without the continuity term 
 - `true_c`: feet + prior + **true** centre of mass from the mocap (σ = 0.5 cm). Upper bound of the centroidal
   information (without L_G) with this prior;
 - `est_c`: feet + prior + centre of mass estimated **from the GRFM alone** (`zupt_stand`, σ = 0.5 cm).
+- `true_c_cop`, `est_c_cop`: same, with the feet poses taken **from the GRFM** instead of the mocap: mean CoP of each
+  foot at the centroid of its sole markers, sole flat, both feet pointing perpendicular to the line joining the two
+  mean CoPs ("raw"), then corrected by the mean raw → mocap offset of each foot over the 6 other subjects (LOSO, like
+  the prior): toe-out and position of the mean CoP along the foot. Only the foot geometry comes from the scaled
+  model.
 - `FM (loso)`: the causal FM, single sample, from `loso_per_dof.csv`.
 
 Real trial of each subject, from frame 199 (as the FM LOSO report). RMSE in degrees, means over DoF of the set then
@@ -265,6 +359,10 @@ over subjects ({len(df.subject.unique())} subjects).
 ## Per DoF (mean over subjects)
 
 {chr(10).join(dl)}
+
+## Feet poses from the CoP vs mocap (mean pose over the trial)
+
+{chr(10).join(ft)}
 """
     (args.out / "posture_from_com.md").write_text(text)
     print(text)

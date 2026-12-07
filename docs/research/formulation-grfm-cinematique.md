@@ -27,7 +27,9 @@ particulier. La section 6 donne le résultat de la première vérification sur l
   gaussien appris en LOSO sur la cinématique), sans aucun apprentissage sur des forces, donne :
   - avec le **vrai** CoM : **5,8°** sur les jambes et 6,7° sur les DDL observables, contre 9,4° et 11,8° pour le FM ;
   - avec le CoM **estimé à partir des GRFM** : 8,6° et 11,4°, déjà au niveau du FM. Le reste de l'écart vient de
-    l'ancrage de la hauteur du CoM.
+    l'ancrage de la hauteur du CoM ;
+  - en tirant aussi la pose des pieds du CoP, donc sans aucune mocap du sujet (seul son modèle mis à l'échelle
+    reste) : 8,8° et 11,3°, et 10,9° sur les 29 DDL contre 11,9° pour le FM.
 - **Proposition :** séparer ce que la physique donne (état centroïdal, sans apprentissage) de ce que seul un a
   priori peut donner (la posture compatible), avec l'anthropométrie en entrée explicite.
 
@@ -281,7 +283,8 @@ l'état de la mocap à son début. On compte 99 mouvements, d'amplitude moyenne 
 
 **Méthode : l'étape B dans sa forme la plus simple, sans aucun apprentissage sur des GRFM.** À chaque frame, on
 calcule la posture MAP (bassin et 29 angles) sous quatre termes :
-- **pieds :** posés sur les plateformes, à leur pose moyenne dans la mocap (σ = 0,5 cm et 1°) ;
+- **pieds :** posés sur les plateformes, fixes sur l'essai (σ = 0,5 cm et 1°). Leur pose vient soit de la mocap
+  (pose moyenne sur l'essai), soit des GRFM (voir plus bas) ;
 - **a priori :** gaussien sur les 29 angles, appris sur la cinématique réelle des 6 autres sujets (LOSO) ;
 - **continuité :** faible, avec la frame précédente ;
 - **centre de masse :** à σ = 0,5 cm, selon la variante.
@@ -302,7 +305,25 @@ sur les 7 sujets.
 | Pieds + a priori, sans CoM | 16,81 | 14,41 | 15,40 | 24,69 | 38,8 | 0,01 |
 | Pieds + a priori + **vrai** CoM (mocap) | **5,83** | 14,38 | **10,84** | **6,71** | **6,5** | **0,78** |
 | Pieds + a priori + CoM **estimé à partir des GRFM** (`zupt_stand`) | 8,60 | 14,36 | 11,98 | 11,38 | 17,0 | 0,70 |
+| Pieds **tirés du CoP** + a priori + vrai CoM | 6,18 | 12,56 | 9,92 | 6,79 | 7,8 | 0,76 |
+| Pieds **tirés du CoP** + a priori + CoM estimé : **rien ne vient de la mocap du sujet** | 8,83 | 12,35 | 10,89 | 11,27 | 17,4 | 0,69 |
 | FM causal LOSO (rappel) | 9,44 | 13,58 | 11,87 | 11,76 | 18,1 | 0,69 |
+
+**Pieds tirés du CoP.** La pose de chaque pied est d'abord estimée de façon brute :
+- **position horizontale :** le CoP moyen du pied sur l'essai est placé au barycentre de ses marqueurs de semelle
+  (talon, orteil, 5ᵉ métatarse) ;
+- **hauteur et inclinaison :** semelle à plat ;
+- **orientation :** les deux pieds pointent perpendiculairement à la droite qui joint les deux CoP moyens.
+
+L'erreur de cette pose brute est de 4,6 cm et 14° en moyenne. Elle est systématique : environ 14° d'ouverture des
+pieds, en miroir entre gauche et droite, et un CoP moyen décalé le long du pied. Avec cette pose brute, on obtient
+12,3° sur les jambes avec le vrai CoM et 16,7° avec le CoM estimé.
+
+On corrige donc la pose brute par le décalage moyen entre pose brute et pose mocap, par pied, appris sur les 6 autres
+sujets (LOSO, comme l'a priori). L'erreur restante est de 1,0 / 2,9 / 0,3 cm (x / y / z) et 6,9° en moyenne.
+
+Il ne reste alors de spécifique au sujet que son **modèle mis à l'échelle** (géométrie et masses des segments, hauteur
+debout). Il a été construit à partir de sa mocap ; en usage réel, il viendrait de mesures anthropométriques.
 
 **Lecture :**
 1. **Le centre de masse suffit à retrouver les jambes.** Avec le vrai CoM, l'erreur sur les jambes passe de 14,9° à
@@ -317,6 +338,10 @@ sur les 7 sujets.
    14,4°).** C'est l'espace nul attendu. Ajuster le CoM fait bouger les bras pour compenser de petites erreurs, ce
    qui dégrade leur estimation. L'a priori devrait les tenir plus près de la moyenne.
 5. Les pieds seuls, sans CoM, n'apportent rien : 16,8° sur les jambes, pire que la posture moyenne.
+6. **Tirer les pieds du CoP coûte peu une fois l'ouverture des pieds corrigée** : 0,2 à 0,4° sur les jambes. Le haut
+   du corps s'améliore même (12,4° au lieu de 14,4°), sans explication pour l'instant. Sans aucune mocap du sujet, la
+   chaîne complète donne **8,8° sur les jambes, 11,3° sur les DDL observables et 10,9° sur les 29 DDL**, contre 9,4°,
+   11,8° et 11,9° pour le FM. Elle n'a jamais vu de GRFM pendant l'entraînement.
 
 ## 9. Suites
 
@@ -328,5 +353,6 @@ sur les 7 sujets.
   CoM ajusté par les jambes et le tronc seulement).
 - **A priori appris sur plus de données** : synthétiques ou mocap externe, en cinématique seule.
 - **Généralité :** tester sur des données avec changements de contact (marche, AddBiomechanics, ticket #17) : appui
-  unipodal, détection des contacts et localisation des pieds par le CoP. La pose des pieds est ici prise dans la
-  mocap ; en général, elle doit venir du CoP.
+  unipodal, détection des contacts et localisation des pieds par le CoP pendant chaque appui.
+- **Anthropométrie** : remplacer le modèle mis à l'échelle par la mocap par un modèle construit à partir de mesures
+  simples (taille, masse), pour mesurer la sensibilité de la méthode à β.
