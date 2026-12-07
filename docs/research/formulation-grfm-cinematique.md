@@ -23,6 +23,11 @@ particulier. La section 6 donne le résultat de la première vérification sur l
   - en revanche, la **hauteur absolue** du CoM n'est pas observable : elle dérive d'un mouvement à l'autre et doit
     venir d'un a priori de posture ;
   - L_G n'est pas retrouvé (corrélation nulle) : son signal est trop faible dans ces essais.
+- **Posture à partir du CoM (section 8)** : une posture MAP sous trois contraintes (pieds posés, CoM, a priori
+  gaussien appris en LOSO sur la cinématique), sans aucun apprentissage sur des forces, donne :
+  - avec le **vrai** CoM : **5,8°** sur les jambes et 6,7° sur les DDL observables, contre 9,4° et 11,8° pour le FM ;
+  - avec le CoM **estimé à partir des GRFM** : 8,6° et 11,4°, déjà au niveau du FM. Le reste de l'écart vient de
+    l'ancrage de la hauteur du CoM.
 - **Proposition :** séparer ce que la physique donne (état centroïdal, sans apprentissage) de ce que seul un a
   priori peut donner (la posture compatible), avec l'anthropométrie en entrée explicite.
 
@@ -270,11 +275,58 @@ l'état de la mocap à son début. On compte 99 mouvements, d'amplitude moyenne 
 5. L'incertitude donnée par le lisseur est trop optimiste : 13 à 50 % des frames sont dans l'intervalle à 2σ, au
    lieu de 95 %. Les bruits du filtre restent à régler.
 
-## 8. Suites
+## 8. Vérification : posture à partir du centre de masse (expérience 1)
 
-- **Expérience 1 (borne supérieure).** Faire l'étape B à partir du **vrai** $c(t)$ de la mocap : quelle précision
-  angulaire peut-on atteindre avec l'information que contiennent les GRFM ? Elle dira si l'approche vaut la peine
-  d'être construite.
-- **Ancrage de la hauteur par l'a priori de posture** (étape B), à la place de « immobile ⇒ debout ».
+**Script :** `analysis/posture_from_com.py`. Tableaux complets : `results/posture_from_com/posture_from_com.md`.
+
+**Méthode : l'étape B dans sa forme la plus simple, sans aucun apprentissage sur des GRFM.** À chaque frame, on
+calcule la posture MAP (bassin et 29 angles) sous quatre termes :
+- **pieds :** posés sur les plateformes, à leur pose moyenne dans la mocap (σ = 0,5 cm et 1°) ;
+- **a priori :** gaussien sur les 29 angles, appris sur la cinématique réelle des 6 autres sujets (LOSO) ;
+- **continuité :** faible, avec la frame précédente ;
+- **centre de masse :** à σ = 0,5 cm, selon la variante.
+
+La résolution se fait par Gauss-Newton avec Pinocchio. Chaque frame part de deux points : la solution précédente et
+la posture a priori. On garde la solution de coût le plus bas.
+
+Ce double départ est nécessaire. En partant seulement de la solution précédente, le solveur de Subject1 glisse vers
+une autre posture **de même centre de masse** et y reste : 14,4° d'erreur sur les jambes au lieu de 5,6°. C'est
+l'espace nul de la section 4 en action.
+
+**Résultats.** RMSE en degrés sur l'essai réel à partir de la frame 199, comme pour le rapport LOSO du FM. Moyennes
+sur les 7 sujets.
+
+| Estimation | Jambes (12) | Haut du corps (17) | 29 DDL | DDL observables (7) | Genoux | CC jambes |
+|---|---:|---:|---:|---:|---:|---:|
+| Posture moyenne des autres sujets | 14,92 | **11,87** | 13,13 | 20,90 | 33,3 | – |
+| Pieds + a priori, sans CoM | 16,81 | 14,41 | 15,40 | 24,69 | 38,8 | 0,01 |
+| Pieds + a priori + **vrai** CoM (mocap) | **5,83** | 14,38 | **10,84** | **6,71** | **6,5** | **0,78** |
+| Pieds + a priori + CoM **estimé à partir des GRFM** (`zupt_stand`) | 8,60 | 14,36 | 11,98 | 11,38 | 17,0 | 0,70 |
+| FM causal LOSO (rappel) | 9,44 | 13,58 | 11,87 | 11,76 | 18,1 | 0,69 |
+
+**Lecture :**
+1. **Le centre de masse suffit à retrouver les jambes.** Avec le vrai CoM, l'erreur sur les jambes passe de 14,9° à
+   5,8° et celle sur les DDL observables de 20,9° à 6,7°. C'est environ 40 % de mieux que le FM. Le résultat vaut
+   pour les 7 sujets (4,6° à 6,7°), avec un simple a priori gaussien et sans aucune donnée synthétique.
+2. **Avec le CoM estimé à partir des GRFM seules, la méthode égale déjà le FM** : jambes 8,6° contre 9,4°, DDL
+   observables 11,4° contre 11,8°. Elle n'apprend pourtant rien sur des forces.
+3. **L'écart entre CoM vrai et CoM estimé vient presque entièrement de la hauteur absolue** : 6,5° contre 17° sur
+   les genoux. Il est faible quand l'ancrage « immobile ⇒ debout » est juste (Christine : 4,8° avec le CoM estimé)
+   et grand quand il échoue (Jovana : 11,8°). Le levier principal est donc l'ancrage de la hauteur (section 4.3).
+4. **Le haut du corps reste mieux estimé par la posture moyenne (11,9°) que par toutes les méthodes (13,6 à
+   14,4°).** C'est l'espace nul attendu. Ajuster le CoM fait bouger les bras pour compenser de petites erreurs, ce
+   qui dégrade leur estimation. L'a priori devrait les tenir plus près de la moyenne.
+5. Les pieds seuls, sans CoM, n'apportent rien : 16,8° sur les jambes, pire que la posture moyenne.
+
+## 9. Suites
+
+- **Ancrer la hauteur absolue sans l'hypothèse « immobile ⇒ debout ».** Deux pistes :
+  - estimer $c_z$ et la posture **conjointement**, avec une vraisemblance sur $\ddot c$ (section 6) : l'a priori de
+    posture fixe alors la hauteur à chaque instant immobile ;
+  - utiliser un a priori de mouvement plus riche (temporel, appris sur de la mocap).
+- **Haut du corps :** un a priori qui garde l'espace nul près de la moyenne (covariance du haut du corps réduite, ou
+  CoM ajusté par les jambes et le tronc seulement).
+- **A priori appris sur plus de données** : synthétiques ou mocap externe, en cinématique seule.
 - **Généralité :** tester sur des données avec changements de contact (marche, AddBiomechanics, ticket #17) : appui
-  unipodal, détection des contacts et localisation des pieds par le CoP.
+  unipodal, détection des contacts et localisation des pieds par le CoP. La pose des pieds est ici prise dans la
+  mocap ; en général, elle doit venir du CoP.
