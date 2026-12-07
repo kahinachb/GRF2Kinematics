@@ -7,6 +7,7 @@ maximum a posteriori de
   + sum_pieds ||log6(T_pied^-1 FK_pied(q))||^2_sigma_f       pieds poses sur les plateformes
   + (theta - mu)^T Sigma^-1 (theta - mu)                     a priori gaussien sur les 29 angles
   + ||q - q_prec||^2_sigma_s                                 continuite faible avec la frame precedente
+  + sum (depassement des butees articulaires de l'URDF)^2 / (1 deg)^2
 
 resolu par Gauss-Newton amorti (Pinocchio). A chaque frame, deux departs : la solution de la frame precedente et la
 posture a priori (mu), cette derniere sans terme de continuite ; on garde la solution dont le cout sans le terme de
@@ -69,6 +70,7 @@ SOLE = {"left_foot": ["L_calc_study", "L_toe_study", "L_5meta_study"],
 SIGMA_FOOT = np.r_[[0.005] * 3, [np.radians(1)] * 3]          # m, rad
 SIGMA_STEP = np.r_[[0.02] * 3, [np.radians(5)] * 3, [np.radians(5)] * 29]
 PRIOR_JITTER = np.radians(1) ** 2
+SIGMA_LIMIT = np.radians(1)                                    # penalite au-dela des butees de l'URDF
 
 
 def sole_frame(points, up_hint):
@@ -166,6 +168,7 @@ class Solver:
         nv = model.nv
         self.Jp = np.zeros((len(mu), nv))
         self.Jp[:, 6:] = W
+        self.lo, self.hi = model.lowerPositionLimit[7:], model.upperPositionLimit[7:]
 
     def residual(self, q, c_star, q_prev):
         m, d = self.model, self.data
@@ -182,6 +185,12 @@ class Solver:
             Js.append(Jc / self.sigma_c[:, None])
         rs.append(self.W @ (q[7:] - self.mu))
         Js.append(self.Jp)
+        th = q[7:]
+        over = np.minimum(th - self.lo, 0) + np.maximum(th - self.hi, 0)
+        Jl = np.zeros((len(th), m.nv))
+        Jl[:, 6:] = np.diag((over != 0) / SIGMA_LIMIT)
+        rs.append(over / SIGMA_LIMIT)
+        Js.append(Jl)
         if q_prev is not None:
             rs.append(pin.difference(m, q_prev, q) / SIGMA_STEP)
             Js.append(np.diag(1 / SIGMA_STEP))

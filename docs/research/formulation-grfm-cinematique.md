@@ -25,11 +25,13 @@ particulier. La section 6 donne le résultat de la première vérification sur l
   - L_G n'est pas retrouvé (corrélation nulle) : son signal est trop faible dans ces essais.
 - **Posture à partir du CoM (section 8)** : une posture MAP sous trois contraintes (pieds posés, CoM, a priori
   gaussien appris en LOSO sur la cinématique), sans aucun apprentissage sur des forces, donne :
-  - avec le **vrai** CoM : **5,8°** sur les jambes et 6,7° sur les DDL observables, contre 9,4° et 11,8° pour le FM ;
-  - avec le CoM **estimé à partir des GRFM** : 8,6° et 11,4°, déjà au niveau du FM. Le reste de l'écart vient de
+  - avec le **vrai** CoM : **5,7°** sur les jambes et 6,5° sur les DDL observables, contre 9,4° et 11,8° pour le FM ;
+  - avec le CoM **estimé à partir des GRFM** : 8,5° et 11,2°, déjà au niveau du FM. Le reste de l'écart vient de
     l'ancrage de la hauteur du CoM ;
   - en tirant aussi la pose des pieds du CoP, donc sans aucune mocap du sujet (seul son modèle mis à l'échelle
-    reste) : 8,8° et 11,3°, et 10,9° sur les 29 DDL contre 11,9° pour le FM.
+    reste) : 8,7° et 11,1°, et 10,9° sur les 29 DDL contre 11,9° pour le FM.
+- **Sur les autres tâches debout (section 8), la méthode ne fait guère mieux que la posture moyenne, mais le FM,
+  entraîné sur du squat, s'effondre.** Rapport complet : `docs/reports/methode-posture-centre-de-masse.md`.
 - **Proposition :** séparer ce que la physique donne (état centroïdal, sans apprentissage) de ce que seul un a
   priori peut donner (la posture compatible), avec l'anthropométrie en entrée explicite.
 
@@ -287,7 +289,12 @@ calcule la posture MAP (bassin et 29 angles) sous quatre termes :
   (pose moyenne sur l'essai), soit des GRFM (voir plus bas) ;
 - **a priori :** gaussien sur les 29 angles, appris sur la cinématique réelle des 6 autres sujets (LOSO) ;
 - **continuité :** faible, avec la frame précédente ;
+- **butées articulaires** de l'URDF (pénalité douce, σ = 1° au-delà de la butée) ;
 - **centre de masse :** à σ = 0,5 cm, selon la variante.
+
+Les butées sont nécessaires quand les pieds sont mal placés. Sans elles, pour garder le CoM au-dessus de pieds
+décalés de 5 cm (squat de Subject1, pieds tirés du CoP), le solveur met les genoux en hyperextension : 42° d'erreur
+au lieu de 11°.
 
 La résolution se fait par Gauss-Newton avec Pinocchio. Chaque frame part de deux points : la solution précédente et
 la posture a priori. On garde la solution de coût le plus bas.
@@ -302,11 +309,11 @@ sur les 7 sujets.
 | Estimation | Jambes (12) | Haut du corps (17) | 29 DDL | DDL observables (7) | Genoux | CC jambes |
 |---|---:|---:|---:|---:|---:|---:|
 | Posture moyenne des autres sujets | 14,92 | **11,87** | 13,13 | 20,90 | 33,3 | – |
-| Pieds + a priori, sans CoM | 16,81 | 14,41 | 15,40 | 24,69 | 38,8 | 0,01 |
-| Pieds + a priori + **vrai** CoM (mocap) | **5,83** | 14,38 | **10,84** | **6,71** | **6,5** | **0,78** |
-| Pieds + a priori + CoM **estimé à partir des GRFM** (`zupt_stand`) | 8,60 | 14,36 | 11,98 | 11,38 | 17,0 | 0,70 |
-| Pieds **tirés du CoP** + a priori + vrai CoM | 6,18 | 12,56 | 9,92 | 6,79 | 7,8 | 0,76 |
-| Pieds **tirés du CoP** + a priori + CoM estimé : **rien ne vient de la mocap du sujet** | 8,83 | 12,35 | 10,89 | 11,27 | 17,4 | 0,69 |
+| Pieds + a priori, sans CoM | 15,93 | 14,22 | 14,93 | 23,31 | 36,7 | 0,00 |
+| Pieds + a priori + **vrai** CoM (mocap) | **5,71** | 14,14 | 10,65 | **6,51** | **6,3** | **0,78** |
+| Pieds + a priori + CoM **estimé à partir des GRFM** (`zupt_stand`) | 8,50 | 13,93 | 11,69 | 11,23 | 16,9 | 0,70 |
+| Pieds **tirés du CoP** + a priori + vrai CoM | 6,04 | 12,54 | **9,85** | 6,56 | 7,5 | 0,76 |
+| Pieds **tirés du CoP** + a priori + CoM estimé : **rien ne vient de la mocap du sujet** | 8,70 | 12,42 | 10,88 | 11,05 | 17,1 | 0,69 |
 | FM causal LOSO (rappel) | 9,44 | 13,58 | 11,87 | 11,76 | 18,1 | 0,69 |
 
 **Pieds tirés du CoP.** La pose de chaque pied est d'abord estimée de façon brute :
@@ -327,21 +334,24 @@ debout). Il a été construit à partir de sa mocap ; en usage réel, il viendra
 
 **Lecture :**
 1. **Le centre de masse suffit à retrouver les jambes.** Avec le vrai CoM, l'erreur sur les jambes passe de 14,9° à
-   5,8° et celle sur les DDL observables de 20,9° à 6,7°. C'est environ 40 % de mieux que le FM. Le résultat vaut
-   pour les 7 sujets (4,6° à 6,7°), avec un simple a priori gaussien et sans aucune donnée synthétique.
-2. **Avec le CoM estimé à partir des GRFM seules, la méthode égale déjà le FM** : jambes 8,6° contre 9,4°, DDL
-   observables 11,4° contre 11,8°. Elle n'apprend pourtant rien sur des forces.
-3. **L'écart entre CoM vrai et CoM estimé vient presque entièrement de la hauteur absolue** : 6,5° contre 17° sur
+   5,7° et celle sur les DDL observables de 20,9° à 6,5°. C'est environ 40 % de mieux que le FM. Le résultat vaut
+   pour les 7 sujets (4,5° à 6,7°), avec un simple a priori gaussien et sans aucune donnée synthétique.
+2. **Avec le CoM estimé à partir des GRFM seules, la méthode égale déjà le FM** : jambes 8,5° contre 9,4°, DDL
+   observables 11,2° contre 11,8°. Elle n'apprend pourtant rien sur des forces.
+3. **L'écart entre CoM vrai et CoM estimé vient presque entièrement de la hauteur absolue** : 6,3° contre 17° sur
    les genoux. Il est faible quand l'ancrage « immobile ⇒ debout » est juste (Christine : 4,8° avec le CoM estimé)
    et grand quand il échoue (Jovana : 11,8°). Le levier principal est donc l'ancrage de la hauteur (section 4.3).
-4. **Le haut du corps reste mieux estimé par la posture moyenne (11,9°) que par toutes les méthodes (13,6 à
-   14,4°).** C'est l'espace nul attendu. Ajuster le CoM fait bouger les bras pour compenser de petites erreurs, ce
+4. **Le haut du corps reste mieux estimé par la posture moyenne (11,9°) que par toutes les méthodes (12,4 à
+   14,2°).** C'est l'espace nul attendu. Ajuster le CoM fait bouger les bras pour compenser de petites erreurs, ce
    qui dégrade leur estimation. L'a priori devrait les tenir plus près de la moyenne.
-5. Les pieds seuls, sans CoM, n'apportent rien : 16,8° sur les jambes, pire que la posture moyenne.
-6. **Tirer les pieds du CoP coûte peu une fois l'ouverture des pieds corrigée** : 0,2 à 0,4° sur les jambes. Le haut
-   du corps s'améliore même (12,4° au lieu de 14,4°), sans explication pour l'instant. Sans aucune mocap du sujet, la
-   chaîne complète donne **8,8° sur les jambes, 11,3° sur les DDL observables et 10,9° sur les 29 DDL**, contre 9,4°,
-   11,8° et 11,9° pour le FM. Elle n'a jamais vu de GRFM pendant l'entraînement.
+5. Les pieds seuls, sans CoM, n'apportent rien : 15,9° sur les jambes, pire que la posture moyenne.
+6. **Tirer les pieds du CoP coûte peu une fois l'ouverture des pieds corrigée** : 0,2 à 0,3° sur les jambes. Le haut
+   du corps s'améliore même (12,4° au lieu de 14,1°), sans explication pour l'instant. Sans aucune mocap du sujet, la
+   chaîne complète donne **8,7° sur les jambes, 11,1° sur les DDL observables et 10,9° sur les 29 DDL**, contre 9,4°,
+   11,8° et 11,9° pour le FM.
+7. **Sur les 23 essais des autres tâches** (debout, genoux presque tendus), voir le rapport
+   `docs/reports/methode-posture-centre-de-masse.md` : la méthode fait à peine mieux que la posture moyenne, et le
+   FM fait nettement moins bien qu'elle. Elle n'a jamais vu de GRFM pendant l'entraînement.
 
 ## 9. Suites
 
