@@ -4,7 +4,9 @@ On ne veut que des essais ou chaque pied a sa propre mesure (force, CoP, moment)
 sol (pas de chaise sur le bassin). Pour chaque essai, sur les frames aux GRF fiables (getMissingGRF ==
 notMissingGRF), une frame sur --stride, passage KINEMATICS (IK sur marqueurs seuls) :
 
-  * autre contact : part des frames ou un corps autre que calcn_r / calcn_l recoit plus de --load N ;
+  * autre contact : part des frames ou un corps autre que calcn_r / calcn_l recoit plus de --load N (par ex. le
+    bassin sur une chaise instrumentee). Ces frames sont a exclure ; tous les tests suivants ne portent que sur les
+    frames ou seuls les pieds touchent le sol ;
   * double appui : part des frames ou les deux pieds sont en charge (> --load N) ;
 Les tests sur le CoP (confondus, hors du pied, inverses) ne portent que sur les frames ou le pied porte plus de
 --cop-load fois le poids du corps : sous quelques dizaines de N, le CoP est trop bruite.
@@ -19,8 +21,8 @@ Les tests sur le CoP (confondus, hors du pied, inverses) ne portent que sur les 
     pose au sol (5e centile, sur l'essai, du point le plus bas entre calcaneus et orteils) mais recoit plus de
     --load N.
 
-Verdict par essai : « ok » si chaque taux est sous --tol (autre contact : aucune frame), sinon la liste des
-problemes. Sorties dans --out : addb_grfm_check.csv (une ligne par essai) et addb_grfm_check.md (bilan par source).
+Verdict par essai : « ok » si chaque taux est sous --tol, sinon la liste des problemes. Un essai avec un autre
+contact sur une partie des frames reste « ok » pour ses frames « pieds seuls » (colonne note). Sorties dans --out : addb_grfm_check.csv (une ligne par essai) et addb_grfm_check.md (bilan par source).
 
 Environnement : nimblephysics, numpy < 2, pandas.
   python process_data/check_addbiomechanics_grfm.py --root /pfcalcul/datasets/AddBiomechanics --out results/addb_inventory
@@ -73,7 +75,16 @@ def check_trial(s, t, skel, k_pass, args):
             pos[n][k] = b.getWorldTransform().translation()
     load = np.linalg.norm(F, axis=2) > args.load  # (n, corps)
     cop_ok = np.linalg.norm(F, axis=2) > args.cop_load * s.getMassKg() * 9.81  # CoP assez charge pour etre fiable
-    out["other_contact"] = load[:, others].any(1).mean() if others else 0.0
+    other = load[:, others].any(1) if others else np.zeros(len(frames), bool)
+    out["other_contact"] = other.mean()
+    out["feet_only_frames"] = int((~other).sum())
+    if other.all():
+        out["problems"] = "autre contact sur toutes les frames"
+        return out
+    # la suite ne porte que sur les frames ou seuls les pieds touchent le sol (celles qu'on gardera)
+    keep = ~other
+    F, P, load, cop_ok = F[keep], P[keep], load[keep], cop_ok[keep]
+    pos = {n: x[keep] for n, x in pos.items()}
     both = load[:, i_r] & load[:, i_l]
     out["double_support"] = both.mean()
     sep = np.linalg.norm(P[:, i_r][:, H] - P[:, i_l][:, H], axis=1)
@@ -96,13 +107,13 @@ def check_trial(s, t, skel, k_pass, args):
     out["feet_swapped"] = np.concatenate(swapped).mean() if sum(map(len, swapped)) else 0.0
     out["force_on_airborne_foot"] = np.concatenate(air).mean()
     problems = []
-    if out["other_contact"] > 0:
-        problems.append("autre contact")
     for key, label in [("cop_merged", "CoP confondus"), ("cop_off_foot", "CoP hors du pied"),
                        ("feet_swapped", "pieds inverses"), ("force_on_airborne_foot", "force sur pied en l'air")]:
         if out[key] > args.tol:
             problems.append(label)
     out["problems"] = ", ".join(problems) or "ok"
+    if out["other_contact"] > 0:
+        out["note"] = f"{out['other_contact']:.0%} des frames avec un autre contact, a exclure"
     return out
 
 
@@ -146,6 +157,7 @@ def main():
             r = dict(base, trial=s.getTrialOriginalName(t) or s.getTrialName(t), frames=s.getTrialLength(t),
                      dt=s.getTrialTimestep(t), **check_trial(s, t, skel, k_pass, args))
             r["valid_minutes"] = r["valid_frames_checked"] * args.stride * r["dt"] / 60
+            r["feet_only_minutes"] = r.get("feet_only_frames", 0) * args.stride * r["dt"] / 60
             rows.append(r)
         print(f"[{k}/{len(files)}] {f.name}", flush=True)
     df = pd.DataFrame(rows)
@@ -157,7 +169,7 @@ def main():
     src = df.groupby(["arms", "source"]).agg(
         trials=("trial", "size"), trials_ok=("ok", "sum"),
         valid_minutes=("valid_minutes", "sum"),
-        valid_minutes_ok=("valid_minutes", lambda v: v[df.loc[v.index, "ok"]].sum()),
+        feet_only_minutes_ok=("feet_only_minutes", lambda v: v[df.loc[v.index, "ok"]].sum()),
         **{r: (r, "mean") for r in rates}).reset_index()
     prob = (df[~df.ok].assign(problem=df.problems.str.split(", ")).explode("problem")
             .groupby(["source", "problem"]).size().reset_index(name="trials"))
@@ -172,7 +184,8 @@ def main():
 Script : `process_data/check_addbiomechanics_grfm.py`. Racine `{args.root}`. Frames aux GRF fiables, une sur
 {args.stride}, passage KINEMATICS. En charge : force > {args.load} N. Seuils : CoP confondus < {args.merged} m,
 CoP hors du pied > {args.off_foot} m, pied en l'air > {args.airborne} m ; tolerance {args.tol:.0%} des frames
-(autre contact : aucune frame). Les taux sont des moyennes sur les essais.
+; frames avec un autre contact exclues des tests et des minutes « pieds seuls ». Les taux sont des moyennes sur les
+essais.
 
 ## Par source
 
