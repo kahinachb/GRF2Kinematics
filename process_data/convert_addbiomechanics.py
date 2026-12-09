@@ -137,7 +137,7 @@ def main():
     p.add_argument("--exclude-tasks", nargs="*", default=["sit-to-stand"])
     p.add_argument("--fps", type=float, default=100.0)
     p.add_argument("--load", type=float, default=20.0, help="force (N) au-dessus de laquelle un autre corps compte")
-    p.add_argument("--min-run", type=int, default=100, help="morceau utilisable minimal (frames) pour garder l'essai")
+    p.add_argument("--min-run", type=int, default=30, help="morceau utilisable minimal (frames) pour garder l'essai ; la fenetre W se choisit a l'entrainement (W <= ce seuil pour toutes les donnees)")
     p.add_argument("--val-fraction", type=float, default=0.1)
     args = p.parse_args()
 
