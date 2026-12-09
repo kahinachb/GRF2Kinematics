@@ -1,0 +1,150 @@
+"""Visualiseur meshcat d'un essai AddBiomechanics (.b3d) : modele, marqueurs et GRF sous chaque pied (#17).
+
+Affiche, anime dans le navigateur (barre de lecture meshcat) :
+  * le squelette du modele mis a l'echelle (segments gris entre les origines des corps, spheres aux articulations ;
+    les .b3d ne contiennent pas les maillages osseux) ;
+  * les marqueurs mesures (rouge) et les marqueurs du modele (bleu) ;
+  * par corps en contact (calcn_r, calcn_l, parfois pelvis) : le CoP (sphere noire) et la force (fleche, longueur
+    --force-scale m par poids du corps). Fleche verte si les GRF de la frame sont fiables (getMissingGRF ==
+    notMissingGRF), orange sinon ;
+  * le centre de masse (sphere violette).
+Repere : AddBiomechanics a y vertical ; la scene est tournee pour avoir z vertical (sol = grille meshcat).
+
+Environnement : nimblephysics + meshcat, numpy < 2 (nimblephysics plante avec numpy 2), par ex. addb_env.
+  python visualization/viz_addb.py DATA/AddBiomechanics/test/With_Arm/Uhlrich2023_Formatted_With_Arm/subject10/subject10.b3d
+  python visualization/viz_addb.py <fichier.b3d> --trial squats1 --pass dynamics --stride 2
+Sans --trial : liste les essais et affiche le premier.
+"""
+import argparse
+
+import meshcat
+import meshcat.geometry as g
+import meshcat.transformations as tf
+import nimblephysics as nimble
+import numpy as np
+from meshcat.animation import Animation
+
+PASSES = {"kinematics": nimble.biomechanics.ProcessingPassType.KINEMATICS,
+          "lowpass": nimble.biomechanics.ProcessingPassType.LOW_PASS_FILTER,
+          "dynamics": nimble.biomechanics.ProcessingPassType.DYNAMICS}
+VALID = nimble.biomechanics.MissingGRFReason.notMissingGRF
+Y_UP_TO_Z_UP = tf.rotation_matrix(np.pi / 2, [1, 0, 0])
+HIDDEN = tf.translation_matrix([0, 0, -100])  # hors champ
+
+
+def segment(a, b, radius=1.0):
+    """Transformation d'un cylindre meshcat (axe y, hauteur 1, centre a l'origine) vers le segment [a, b]."""
+    d = b - a
+    n = np.linalg.norm(d)
+    if n < 1e-9:
+        return HIDDEN
+    y = d / n
+    x = np.cross(y, [0, 0, 1.0]) if abs(y[2]) < 0.9 else np.cross(y, [1.0, 0, 0])
+    x /= np.linalg.norm(x)
+    z = np.cross(x, y)
+    T = np.eye(4)
+    T[:3, :3] = np.c_[x * radius, y * n, z * radius]
+    T[:3, 3] = (a + b) / 2
+    return T
+
+
+def mat(color, opacity=1.0):
+    return g.MeshLambertMaterial(color=color, opacity=opacity, transparent=opacity < 1)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("b3d")
+    p.add_argument("--trial", default=None, help="nom d'origine (ex. squats1) ou indice")
+    p.add_argument("--pass", dest="pass_", default="kinematics", choices=PASSES)
+    p.add_argument("--start", type=int, default=0)
+    p.add_argument("--max-frames", type=int, default=3000)
+    p.add_argument("--stride", type=int, default=2, help="une frame affichee toutes les N")
+    p.add_argument("--force-scale", type=float, default=1.0, help="longueur de fleche (m) pour 1 poids du corps")
+    p.add_argument("--no-markers", action="store_true")
+    args = p.parse_args()
+
+    s = nimble.biomechanics.SubjectOnDisk(args.b3d)
+    names = [s.getTrialOriginalName(t) or s.getTrialName(t) for t in range(s.getNumTrials())]
+    print(f"{s.getNumTrials()} essais, masse {s.getMassKg():.1f} kg, {s.getNumDofs()} DDL, "
+          f"contacts {s.getGroundForceBodies()}")
+    for t, n in enumerate(names):
+        print(f"  [{t:2d}] {n:28s} {s.getTrialLength(t):5d} frames, dt {s.getTrialTimestep(t):.4f} s")
+    if args.trial is None:
+        trial = 0
+    elif args.trial.isdigit():
+        trial = int(args.trial)
+    else:
+        trial = names.index(args.trial)
+    dt = s.getTrialTimestep(trial)
+    n = min(s.getTrialLength(trial) - args.start, args.max_frames)
+    pass_types = [s.getProcessingPassType(k) for k in range(s.getTrialNumProcessingPasses(trial))]
+    k_pass = pass_types.index(PASSES[args.pass_])
+    print(f"essai {names[trial]} : frames {args.start}-{args.start + n - 1}, passage {args.pass_}")
+
+    osim = s.readOpenSimFile(k_pass, ignoreGeometry=True)
+    skel, markers_map = osim.skeleton, osim.markersMap
+    frames = s.readFrames(trial, args.start, n, includeSensorData=True, includeProcessingPasses=True)
+    bodies = [skel.getBodyNode(i) for i in range(skel.getNumBodyNodes())]
+    parents = [bodies.index(b.getParentBodyNode()) if b.getParentBodyNode() is not None else -1 for b in bodies]
+    contacts = s.getGroundForceBodies()
+    weight = s.getMassKg() * 9.81
+
+    vis = meshcat.Visualizer()
+    print(f"meshcat : {vis.url()}")
+    vis.delete()
+    root = vis["addb"]
+    root.set_transform(Y_UP_TO_Z_UP)
+    for i, b in enumerate(bodies):
+        root["joints"][b.getName()].set_object(g.Sphere(0.02), mat(0x333333))
+        if parents[i] >= 0:
+            root["bones"][b.getName()].set_object(g.Cylinder(1.0, 0.012), mat(0x999999, 0.9))
+    mk_names = sorted({m for f in frames for m, _ in f.markerObservations}) if not args.no_markers else []
+    for m in mk_names:
+        root["markers_measured"][m].set_object(g.Sphere(0.01), mat(0xdd2222))
+    for m in ([] if args.no_markers else markers_map.keys()):
+        root["markers_model"][m].set_object(g.Sphere(0.008), mat(0x2255dd))
+    for c in contacts:
+        root["cop"][c].set_object(g.Sphere(0.015), mat(0x000000))
+        root["force"][c].set_object(g.Cylinder(1.0, 0.008), mat(0x22aa22))
+    root["com"].set_object(g.Sphere(0.03), mat(0x8833cc, 0.8))
+
+    anim = Animation(default_framerate=round(1 / (dt * args.stride)))
+    for k, f in enumerate(frames[::args.stride]):
+        pp = f.processingPasses[k_pass]
+        skel.setPositions(pp.pos)
+        origins = [b.getWorldTransform().translation() for b in bodies]
+        force = np.asarray(pp.groundContactForce).reshape(-1, 3)
+        cop = np.asarray(pp.groundContactCenterOfPressure).reshape(-1, 3)
+        ok = f.missingGRFReason == VALID
+        observed = dict(f.markerObservations)
+        model = skel.getMarkerMapWorldPositions(markers_map) if not args.no_markers else {}
+        with anim.at_frame(vis, k) as fr:
+            r = fr["addb"]
+            for i, b in enumerate(bodies):
+                r["joints"][b.getName()].set_transform(tf.translation_matrix(origins[i]))
+                if parents[i] >= 0:
+                    r["bones"][b.getName()].set_transform(segment(origins[parents[i]], origins[i]))
+            for m in mk_names:
+                r["markers_measured"][m].set_transform(
+                    tf.translation_matrix(observed[m]) if m in observed else HIDDEN)
+            for m, x in model.items():
+                r["markers_model"][m].set_transform(tf.translation_matrix(x))
+            for c, F, P in zip(contacts, force, cop):
+                on = np.linalg.norm(F) > 5
+                r["cop"][c].set_transform(tf.translation_matrix(P) if on else HIDDEN)
+                r["force"][c].set_transform(segment(P, P + F / weight * args.force_scale) if on else HIDDEN)
+                r["force"][c].set_property("color", "color", [0.13, 0.67, 0.13, 1] if ok else [1, 0.55, 0, 1])
+            r["com"].set_transform(tf.translation_matrix(np.asarray(pp.comPos)))
+    vis.set_animation(anim, play=False)
+    n_ok = sum(f.missingGRFReason == VALID for f in frames)
+    print(f"{len(frames[::args.stride])} frames affichees ; GRF fiables sur {n_ok}/{len(frames)} frames. "
+          f"Ouvrir {vis.url()} puis Animations > play. Ctrl-C pour quitter.")
+    try:
+        input()
+    except (KeyboardInterrupt, EOFError):
+        pass
+
+
+if __name__ == "__main__":
+    main()
