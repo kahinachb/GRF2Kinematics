@@ -54,9 +54,11 @@ def check_trial(s, t, skel, k_pass, args):
     contacts = list(s.getGroundForceBodies())
     feet = [c for c in contacts if c in FEET]
     others = [i for i, c in enumerate(contacts) if c not in FEET]
-    frames = s.readFrames(t, 0, s.getTrialLength(t), includeSensorData=False, includeProcessingPasses=True,
-                          stride=args.stride)
-    frames = [f for f in frames if f.missingGRFReason == VALID]
+    frames = list(s.readFrames(t, 0, s.getTrialLength(t), includeSensorData=False,
+                               includeProcessingPasses=True))[::args.stride]
+    # statut lu sur l'essai : Frame.missingGRFReason n'est rempli que si on lit aussi les donnees capteurs
+    valid = [m == VALID for m in s.getMissingGRF(t)][::args.stride]
+    frames = [f for f, ok in zip(frames, valid) if ok]
     out = dict(valid_frames_checked=len(frames), contacts=" ".join(contacts))
     if len(feet) != 2:
         out["problems"] = "pas deux pieds en contact"

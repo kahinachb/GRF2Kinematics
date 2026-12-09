@@ -7,7 +7,10 @@ Affiche, anime dans le navigateur (barre de lecture meshcat) :
   * par corps en contact (calcn_r, calcn_l, parfois pelvis) : le CoP (sphere noire) et la force (fleche, longueur
     --force-scale m par poids du corps). Fleche verte si les GRF de la frame sont fiables (getMissingGRF ==
     notMissingGRF), orange sinon ;
-  * le centre de masse (sphere violette).
+  * le centre de masse (sphere violette) ;
+  * avec --converted <npz> : la force recalculee depuis les GRFM converties dans le repere du pied (fleche bleue,
+    partant du point de sa ligne d'action dans le plan du pied). Elle doit etre portee par la meme droite que la
+    fleche verte.
 Repere : AddBiomechanics a y vertical ; la scene est tournee pour avoir z vertical (sol = grille meshcat).
 
 Environnement : nimblephysics + meshcat, numpy < 2 (nimblephysics plante avec numpy 2), par ex. addb_env.
@@ -18,6 +21,7 @@ Sans --trial : liste les essais et affiche le premier.
 """
 import argparse
 import time
+from pathlib import Path
 
 import meshcat
 import meshcat.geometry as g
@@ -64,6 +68,9 @@ def main():
     p.add_argument("--stride", type=int, default=2, help="une frame affichee toutes les N")
     p.add_argument("--force-scale", type=float, default=1.0, help="longueur de fleche (m) pour 1 poids du corps")
     p.add_argument("--no-markers", action="store_true")
+    p.add_argument("--converted", type=Path, default=None,
+                   help=".npz de convert_addbiomechanics.py pour cet essai : fleche bleue recalculee depuis les GRFM "
+                        "dans le repere du pied (doit etre alignee avec la fleche verte)")
     p.add_argument("--live", action="store_true", help="animer depuis Python en boucle au lieu de l'animation meshcat")
     p.add_argument("--loop-pause", type=float, default=1.5, help="pause (s) en fin de boucle avec --live")
     p.add_argument("--speed", type=float, default=1.0, help="vitesse de lecture (0.5 = ralenti x2)")
@@ -113,9 +120,15 @@ def main():
         root["cop"][c].set_object(g.Sphere(0.015), mat(0x000000))
         root["force"][c].set_object(g.Cylinder(1.0, 0.008), mat(0x22aa22))
     root["com"].set_object(g.Sphere(0.03), mat(0x8833cc, 0.8))
+    conv = None
+    if args.converted is not None:
+        conv = np.load(args.converted)
+        conv_dt = float(conv["dt"])
+        for side in ("left", "right"):
+            root["force_converted"][side].set_object(g.Cylinder(1.0, 0.005), mat(0x2266ff))
 
     poses = []  # par frame affichee : [(chemin, transformation, couleur ou None)]
-    for f in frames[::args.stride]:
+    for i_f, f in enumerate(frames[::args.stride]):
         pp = f.processingPasses[k_pass]
         skel.setPositions(pp.pos)
         origins = [b.getWorldTransform().translation() for b in bodies]
@@ -139,6 +152,17 @@ def main():
             pose.append((("force", c), segment(P, P + F / weight * args.force_scale) if on else HIDDEN,
                          [0.13, 0.67, 0.13, 1] if ok else [1, 0.55, 0, 1]))
         pose.append((("com",), tf.translation_matrix(np.asarray(pp.comPos)), None))
+        if conv is not None:  # point de la ligne d'action dans le plan y = 0 du pied, puis fleche dans le monde
+            kc = min(round((args.start + i_f * args.stride) * dt / conv_dt), len(conv["q"]) - 1)
+            for side in ("left", "right"):
+                gf = conv[f"grfm_{side}_foot"][kc].astype(float)
+                Fl, Ml = gf[:3], gf[3:]
+                R, o = conv[f"foot_{side}_rot"][kc].astype(float), conv[f"foot_{side}_pos"][kc].astype(float)
+                on = np.linalg.norm(Fl) > 5 and abs(Fl[1]) > 1e-3
+                a_loc = np.array([Ml[2] / Fl[1], 0.0, -Ml[0] / Fl[1]]) if on else np.zeros(3)
+                a = R @ a_loc + o
+                pose.append((("force_converted", side),
+                             segment(a, a + R @ Fl / weight * args.force_scale) if on else HIDDEN, None))
         poses.append(pose)
 
     def apply(node, pose, animated=False):

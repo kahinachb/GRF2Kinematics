@@ -1,0 +1,207 @@
+"""Conversion AddBiomechanics (.b3d) -> .npz : GRFM 6D de chaque pied dans le repere de ce pied (comme une semelle)
+et angles natifs du modele Rajagopal (#17).
+
+Pour chaque essai garde (tache hors --exclude-tasks, assis-debout par defaut), passage KINEMATICS (IK sur
+marqueurs seuls, pour que les forces ne fuient pas dans la cinematique) :
+
+  * repere du pied = repere du corps calcn_<cote> du modele mis a l'echelle (cinematique directe) : origine a
+    l'origine du calcaneus, axes du calcaneus d'OpenSim (x vers l'avant, y vers le haut, z vers la droite du pied
+    quand le pied est a plat). Le pied est rigide jusqu'aux orteils (une vraie semelle flechit aux orteils) ;
+  * GRFM du pied : force F (N) et moment M = (CoP - o) x F + moment libre (N.m) au point o (origine du pied),
+    tournes dans le repere du pied : grfm_<left|right>_foot = [R^T F, R^T M], (T, 6). Pas de normalisation par le
+    poids du corps ici (masse dans mass_kg) ;
+  * angles : q (T, n_ddl) dans l'ordre et les noms du modele (q_columns_json). Pour le bassin, ce sont la rotation
+    (tilt, list, rotation) et la translation (tx, ty, tz) dans le repere du labo ;
+  * masque usable (T,) : GRF fiables (getMissingGRF == notMissingGRF) ET aucun autre corps que les deux calcaneus
+    en charge (> --load N) ;
+  * pour les verifications seulement (pas des entrees) : torseur d'origine de chaque pied dans le repere monde
+    (y vertical) au point origine du labo (force_<cote>_world, moment_origin_<cote>_world), pose des pieds
+    (foot_<cote>_rot (T, 3, 3), foot_<cote>_pos (T, 3)).
+
+Frequence ramenee a --fps (Han2023 est a 250 Hz) AVANT tout calcul geometrique : interpolation lineaire des angles,
+des forces et des moments a l'origine du labo (continus, contrairement au CoP qui saute a chaque pose du pied) ;
+masque au plus proche voisin. La pose des pieds et le passage au repere pied sont calcules a la nouvelle frequence. Un essai n'est garde que s'il a un
+morceau d'au moins --min-run frames consecutives utilisables.
+
+Sorties dans --out : <split>/<bras>/<source>/<sujet>/<NNN>_<essai>.npz et variant_splits.csv (subject, split,
+file, source, task, trial, frames, usable_frames, longest_run, mass_kg). split : test (split officiel) ou train,
+avec --val-fraction des sujets train passes en validation (tirage fixe par sujet).
+
+Environnement : nimblephysics, numpy < 2, pandas.
+  python process_data/convert_addbiomechanics.py --root /pfcalcul/datasets/AddBiomechanics \\
+      --out /pfcalcul/datasets/AddBiomechanics_npz --arms With_Arm
+"""
+import argparse
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+
+import nimblephysics as nimble
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from count_addbiomechanics import task_of  # noqa: E402
+
+VALID = nimble.biomechanics.MissingGRFReason.notMissingGRF
+KIN = nimble.biomechanics.ProcessingPassType.KINEMATICS
+SIDES = {"left": "calcn_l", "right": "calcn_r"}
+
+
+def runs(mask):
+    """Longueurs des morceaux de True consecutifs."""
+    m = np.r_[False, mask, False].astype(int)
+    d = np.diff(m)
+    return np.flatnonzero(d == -1) - np.flatnonzero(d == 1)
+
+
+def resample(x, t_old, t_new, nearest=False):
+    if nearest:
+        idx = np.clip(np.searchsorted(t_old, t_new), 0, len(t_old) - 1)
+        return x[idx]
+    flat = x.reshape(len(x), -1)
+    out = np.stack([np.interp(t_new, t_old, flat[:, j]) for j in range(flat.shape[1])], axis=1)
+    return out.reshape((len(t_new),) + x.shape[1:])
+
+
+def convert_trial(s, t, skel, k_pass, args):
+    contacts = list(s.getGroundForceBodies())
+    if not all(c in contacts for c in SIDES.values()):
+        return None, "pas les deux pieds en contact"
+    frames = s.readFrames(t, 0, s.getTrialLength(t), includeSensorData=False, includeProcessingPasses=True)
+    n = len(frames)
+    pp = [f.processingPasses[k_pass] for f in frames]
+    q = np.array([p.pos for p in pp])
+    F = np.array([p.groundContactForce for p in pp]).reshape(n, -1, 3)
+    P = np.array([p.groundContactCenterOfPressure for p in pp]).reshape(n, -1, 3)
+    T = np.array([p.groundContactTorque for p in pp]).reshape(n, -1, 3)
+    # statut lu sur l'essai : Frame.missingGRFReason n'est rempli que si on lit aussi les donnees capteurs
+    valid = np.array([m == VALID for m in s.getMissingGRF(t)])[:n]
+    others = [i for i, c in enumerate(contacts) if c not in SIDES.values()]
+    other = (np.linalg.norm(F[:, others], axis=2) > args.load).any(1) if others else np.zeros(n, bool)
+    usable = valid & ~other
+    # torseur de chaque pied au point origine du labo : continu (nul quand le pied ne porte rien, alors que le CoP
+    # saute), donc on peut l'interpoler sans casser la coherence force / moment
+    feet = [contacts.index(b) for b in SIDES.values()]
+    F = F[:, feet]
+    M0 = np.cross(P[:, feet], F) + T[:, feet]
+    M0[np.linalg.norm(F, axis=2) <= 1e-6] = 0
+
+    dt = s.getTrialTimestep(t)
+    if abs(dt * args.fps - 1) > 0.01:  # ramener a --fps avant toute geometrie
+        t_old = np.arange(n) * dt
+        t_new = np.arange(0, t_old[-1] + 1e-9, 1 / args.fps)
+        q, F, M0 = (resample(x, t_old, t_new) for x in (q, F, M0))
+        usable = resample(usable, t_old, t_new, nearest=True)
+        n = len(t_new)
+
+    out = {"q": q, "usable": usable}
+    bodies = [skel.getBodyNode(b) for b in SIDES.values()]
+    rot, pos = np.zeros((2, n, 3, 3)), np.zeros((2, n, 3))
+    for k in range(n):
+        skel.setPositions(q[k])
+        for j, b in enumerate(bodies):
+            W = b.getWorldTransform()
+            rot[j, k], pos[j, k] = W.rotation(), W.translation()
+    for j, side in enumerate(SIDES):
+        Rt = np.transpose(rot[j], (0, 2, 1))
+        M = M0[:, j] - np.cross(pos[j], F[:, j])  # moment a l'origine du pied, repere monde
+        out[f"grfm_{side}_foot"] = np.c_[np.einsum("nij,nj->ni", Rt, F[:, j]), np.einsum("nij,nj->ni", Rt, M)]
+        out[f"force_{side}_world"], out[f"moment_origin_{side}_world"] = F[:, j], M0[:, j]
+        out[f"foot_{side}_rot"], out[f"foot_{side}_pos"] = rot[j], pos[j]
+    out = {k: (v.astype(np.float32) if v.dtype == np.float64 else v) for k, v in out.items()}
+    return out, None
+
+
+def round_trip_error(z):
+    """Erreur max relative (en part du poids du corps) entre le torseur d'origine (repere monde, au point origine du
+    labo) et celui recalcule depuis le repere du pied."""
+    err, w = 0.0, float(z["mass_kg"]) * 9.81 if "mass_kg" in z else 1.0
+    for side in SIDES:
+        R, o = z[f"foot_{side}_rot"].astype(float), z[f"foot_{side}_pos"].astype(float)
+        g = z[f"grfm_{side}_foot"].astype(float)
+        F, M0 = z[f"force_{side}_world"].astype(float), z[f"moment_origin_{side}_world"].astype(float)
+        F_back = np.einsum("nij,nj->ni", R, g[:, :3])
+        M0_back = np.einsum("nij,nj->ni", R, g[:, 3:]) + np.cross(o, F_back)
+        err = max(err, np.abs(F_back - F).max() / w, np.abs(M0_back - M0).max() / w)
+    return err
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--root", type=Path, required=True)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--arms", default="With_Arm", choices=["With_Arm", "No_Arm"])
+    p.add_argument("--exclude-tasks", nargs="*", default=["sit-to-stand"])
+    p.add_argument("--fps", type=float, default=100.0)
+    p.add_argument("--load", type=float, default=20.0, help="force (N) au-dessus de laquelle un autre corps compte")
+    p.add_argument("--min-run", type=int, default=100, help="morceau utilisable minimal (frames) pour garder l'essai")
+    p.add_argument("--val-fraction", type=float, default=0.1)
+    args = p.parse_args()
+
+    rows, skipped = [], []
+    files = sorted(f for f in args.root.rglob("*.b3d") if args.arms in f.parts)
+    for k, f in enumerate(files, 1):
+        parts = f.parts
+        src_dir = next((x for x in parts if "_Formatted" in x), f.stem)
+        source = src_dir.split("_Formatted")[0]
+        split = next((x for x in parts if x in ("train", "test")), "train")
+        subject_dir = parts[parts.index(src_dir) + 1] if src_dir in parts and parts.index(src_dir) + 2 < len(parts) \
+            else f.stem
+        subject = source + "/" + re.sub(r"_split\d+$", "", subject_dir)
+        try:
+            s = nimble.biomechanics.SubjectOnDisk(str(f))
+        except Exception:
+            skipped.append((str(f), "", "fichier illisible"))
+            continue
+        for t in range(s.getNumTrials()):
+            name = s.getTrialOriginalName(t) or s.getTrialName(t)
+            task = task_of(name)
+            if task in args.exclude_tasks:
+                skipped.append((str(f), name, f"tache exclue ({task})"))
+                continue
+            types = [s.getProcessingPassType(i) for i in range(s.getTrialNumProcessingPasses(t))]
+            if KIN not in types:
+                skipped.append((str(f), name, "pas de passage KINEMATICS"))
+                continue
+            k_pass = types.index(KIN)
+            skel = s.readSkel(k_pass, ignoreGeometry=True)
+            z, why = convert_trial(s, t, skel, k_pass, args)
+            if z is None:
+                skipped.append((str(f), name, why))
+                continue
+            longest = int(runs(z["usable"]).max(initial=0))
+            if longest < args.min_run:
+                skipped.append((str(f), name, f"plus long morceau utilisable {longest} < {args.min_run}"))
+                continue
+            rel = Path(split) / args.arms / source / subject.split("/")[1] / \
+                f"{subject_dir}_{t:03d}_{re.sub(r'[^A-Za-z0-9_-]', '_', name)}.npz"
+            dest = args.out / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dofs = [skel.getDofByIndex(i).getName() for i in range(skel.getNumDofs())]
+            np.savez_compressed(dest, **z, q_columns_json=json.dumps(dofs), dt=1 / args.fps, mass_kg=s.getMassKg(),
+                                subject=subject, source=source, task=task, trial=name)
+            rows.append(dict(subject=subject, split=split, file=str(rel), source=source, task=task, trial=name,
+                             frames=len(z["usable"]), usable_frames=int(z["usable"].sum()), longest_run=longest,
+                             mass_kg=round(s.getMassKg(), 2), round_trip_error=round_trip_error(dict(z, mass_kg=s.getMassKg()))))
+        print(f"[{k}/{len(files)}] {f.name}: {sum(r['subject'] == subject for r in rows)} essais gardes", flush=True)
+
+    df = pd.DataFrame(rows)
+    if len(df):
+        h = lambda s: int(hashlib.md5(s.encode()).hexdigest(), 16) % 1000 / 1000
+        val = (df.split == "train") & df.subject.map(lambda s: h(s) < args.val_fraction)
+        df.loc[val, "split"] = "validation"
+    df.to_csv(args.out / "variant_splits.csv", index=False)
+    pd.DataFrame(skipped, columns=["file", "trial", "reason"]).to_csv(args.out / "skipped.csv", index=False)
+    print(f"{len(df)} essais convertis, {len(skipped)} ecartes (skipped.csv)")
+    if len(df):
+        print(df.groupby(["split", "task"]).agg(subjects=("subject", "nunique"), trials=("trial", "size"),
+                                                usable_min=("usable_frames", lambda v: v.sum() / args.fps / 60))
+              .round(1).to_string())
+        print(f"erreur max aller-retour repere pied -> monde : {df.round_trip_error.max():.1e} poids du corps")
+
+
+if __name__ == "__main__":
+    main()
