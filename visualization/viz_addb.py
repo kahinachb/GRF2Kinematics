@@ -65,6 +65,8 @@ def main():
     p.add_argument("--force-scale", type=float, default=1.0, help="longueur de fleche (m) pour 1 poids du corps")
     p.add_argument("--no-markers", action="store_true")
     p.add_argument("--live", action="store_true", help="animer depuis Python en boucle au lieu de l'animation meshcat")
+    p.add_argument("--loop-pause", type=float, default=1.5, help="pause (s) en fin de boucle avec --live")
+    p.add_argument("--speed", type=float, default=1.0, help="vitesse de lecture (0.5 = ralenti x2)")
     args = p.parse_args()
 
     s = nimble.biomechanics.SubjectOnDisk(args.b3d)
@@ -154,15 +156,16 @@ def main():
     apply(root, poses[0])  # premiere frame visible des l'ouverture
     n_ok = sum(f.missingGRFReason == VALID for f in frames)
     print(f"{len(poses)} frames affichees ; GRF fiables sur {n_ok}/{len(frames)} frames.")
-    fps = 1 / (dt * args.stride)
+    fps = args.speed / (dt * args.stride)
     if args.live:
-        print(f"Lecture en boucle dans {vis.url()} (Ctrl-C pour quitter).")
+        print(f"Lecture en boucle ({len(poses) * args.stride * dt:.2f} s d'essai, vitesse x{args.speed}) dans {vis.url()} (Ctrl-C pour quitter).")
         try:
             while True:
                 for pose in poses:
                     t0 = time.time()
                     apply(root, pose)
                     time.sleep(max(0.0, 1 / fps - (time.time() - t0)))
+                time.sleep(args.loop_pause)  # derniere frame figee avant de recommencer
         except KeyboardInterrupt:
             return
     anim = Animation(default_framerate=round(fps))
