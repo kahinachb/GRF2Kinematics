@@ -13,9 +13,11 @@ Repere : AddBiomechanics a y vertical ; la scene est tournee pour avoir z vertic
 Environnement : nimblephysics + meshcat, numpy < 2 (nimblephysics plante avec numpy 2), par ex. addb_env.
   python visualization/viz_addb.py DATA/AddBiomechanics/test/With_Arm/Uhlrich2023_Formatted_With_Arm/subject10/subject10.b3d
   python visualization/viz_addb.py <fichier.b3d> --trial squats1 --pass dynamics --stride 2
+  python visualization/viz_addb.py <fichier.b3d> --trial squats1 --live      # lecture en boucle, sans menu
 Sans --trial : liste les essais et affiche le premier.
 """
 import argparse
+import time
 
 import meshcat
 import meshcat.geometry as g
@@ -62,6 +64,7 @@ def main():
     p.add_argument("--stride", type=int, default=2, help="une frame affichee toutes les N")
     p.add_argument("--force-scale", type=float, default=1.0, help="longueur de fleche (m) pour 1 poids du corps")
     p.add_argument("--no-markers", action="store_true")
+    p.add_argument("--live", action="store_true", help="animer depuis Python en boucle au lieu de l'animation meshcat")
     args = p.parse_args()
 
     s = nimble.biomechanics.SubjectOnDisk(args.b3d)
@@ -109,8 +112,8 @@ def main():
         root["force"][c].set_object(g.Cylinder(1.0, 0.008), mat(0x22aa22))
     root["com"].set_object(g.Sphere(0.03), mat(0x8833cc, 0.8))
 
-    anim = Animation(default_framerate=round(1 / (dt * args.stride)))
-    for k, f in enumerate(frames[::args.stride]):
+    poses = []  # par frame affichee : [(chemin, transformation, couleur ou None)]
+    for f in frames[::args.stride]:
         pp = f.processingPasses[k_pass]
         skel.setPositions(pp.pos)
         origins = [b.getWorldTransform().translation() for b in bodies]
@@ -119,32 +122,59 @@ def main():
         ok = f.missingGRFReason == VALID
         observed = dict(f.markerObservations)
         model = skel.getMarkerMapWorldPositions(markers_map) if not args.no_markers else {}
-        with anim.at_frame(vis, k) as fr:
-            r = fr["addb"]
-            for i, b in enumerate(bodies):
-                r["joints"][b.getName()].set_transform(tf.translation_matrix(origins[i]))
-                if parents[i] >= 0:
-                    r["bones"][b.getName()].set_transform(segment(origins[parents[i]], origins[i]))
-            for m in mk_names:
-                r["markers_measured"][m].set_transform(
-                    tf.translation_matrix(observed[m]) if m in observed else HIDDEN)
-            for m, x in model.items():
-                r["markers_model"][m].set_transform(tf.translation_matrix(x))
-            for c, F, P in zip(contacts, force, cop):
-                on = np.linalg.norm(F) > 5
-                r["cop"][c].set_transform(tf.translation_matrix(P) if on else HIDDEN)
-                r["force"][c].set_transform(segment(P, P + F / weight * args.force_scale) if on else HIDDEN)
-                r["force"][c].set_property("color", "color", [0.13, 0.67, 0.13, 1] if ok else [1, 0.55, 0, 1])
-            r["com"].set_transform(tf.translation_matrix(np.asarray(pp.comPos)))
-    vis.set_animation(anim, play=False)
+        pose = []
+        for i, b in enumerate(bodies):
+            pose.append((("joints", b.getName()), tf.translation_matrix(origins[i]), None))
+            if parents[i] >= 0:
+                pose.append((("bones", b.getName()), segment(origins[parents[i]], origins[i]), None))
+        for m in mk_names:
+            pose.append((("markers_measured", m), tf.translation_matrix(observed[m]) if m in observed else HIDDEN, None))
+        for m, x in model.items():
+            pose.append((("markers_model", m), tf.translation_matrix(x), None))
+        for c, F, P in zip(contacts, force, cop):
+            on = np.linalg.norm(F) > 5
+            pose.append((("cop", c), tf.translation_matrix(P) if on else HIDDEN, None))
+            pose.append((("force", c), segment(P, P + F / weight * args.force_scale) if on else HIDDEN,
+                         [0.13, 0.67, 0.13, 1] if ok else [1, 0.55, 0, 1]))
+        pose.append((("com",), tf.translation_matrix(np.asarray(pp.comPos)), None))
+        poses.append(pose)
+
+    def apply(node, pose, animated=False):
+        for path, T, color in pose:
+            obj = node
+            for name in path:
+                obj = obj[name]
+            obj.set_transform(T)
+            if color is not None:  # animation : (cle, type, valeur) ; visualiseur direct : (cle, valeur)
+                if animated:
+                    obj.set_property("color", "color", color)
+                else:
+                    obj.set_property("color", color)
+
+    apply(root, poses[0])  # premiere frame visible des l'ouverture
     n_ok = sum(f.missingGRFReason == VALID for f in frames)
-    print(f"{len(frames[::args.stride])} frames affichees ; GRF fiables sur {n_ok}/{len(frames)} frames. "
-          f"Ouvrir {vis.url()} puis Animations > play. Ctrl-C pour quitter.")
+    print(f"{len(poses)} frames affichees ; GRF fiables sur {n_ok}/{len(frames)} frames.")
+    fps = 1 / (dt * args.stride)
+    if args.live:
+        print(f"Lecture en boucle dans {vis.url()} (Ctrl-C pour quitter).")
+        try:
+            while True:
+                for pose in poses:
+                    t0 = time.time()
+                    apply(root, pose)
+                    time.sleep(max(0.0, 1 / fps - (time.time() - t0)))
+        except KeyboardInterrupt:
+            return
+    anim = Animation(default_framerate=round(fps))
+    for k, pose in enumerate(poses):
+        with anim.at_frame(vis, k) as fr:
+            apply(fr["addb"], pose, animated=True)
+    vis.set_animation(anim, play=False)
+    print(f"Ouvrir {vis.url()} : Open Controls > Animations > play (ou --live). Entree ou Ctrl-C pour quitter.")
     try:
         input()
     except (KeyboardInterrupt, EOFError):
         pass
-
 
 if __name__ == "__main__":
     main()
