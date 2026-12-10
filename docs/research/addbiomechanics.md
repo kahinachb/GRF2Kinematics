@@ -50,17 +50,26 @@ Vérifié sur `Falisse2017_subject_1.b3d` :
 Télécharger le jeu core sur pfcalcul, compter les sujets et essais exploitables par tâche, puis estimer l'effort pour
 entraîner le FM causal forces → cinématique sur AddBiomechanics et le tester sur nos squats réels.
 
-## Carter2023 : CoP figé (vérifié le 10 décembre 2026)
+## Carter2023 : CoP figé dans les passages de traitement (vérifié le 10 décembre 2026)
 
 Test sur 3 sujets `With_Arm` (P002 à P004, 21 fichiers, 585 essais, 12,9 Go ; la source complète fait 198 Go) avec
 `check_addbiomechanics_grfm.py` : 24 essais « ok » sur 585, presque tous statiques ou en marche lente. Les autres
 échouent sur « CoP hors du pied » et « pieds inversés ».
 
-Cause : **le CoP ne bouge pas pendant l'appui.** Il reste à une position fixe du labo (par ex. x ≈ 87 cm, à ±1 cm près, sur
-tout un appui de course), alors que le pied posé sur le tapis recule de 50 à 60 cm. Ce n'est pas un décalage
-temporel : décaler les GRF de ±15 frames ne réduit pas la distance CoP-pied. En revanche, les forces sont cohérentes :
-pas de force sur un pied en l'air, double appui seulement en marche.
+Cause : **le CoP des passages de traitement (KINEMATICS, LOW_PASS_FILTER, DYNAMICS) reste à une position fixe du labo
+pendant tout un appui** (par ex. x ≈ 87 cm, à ±1 cm près, sur un appui de course), alors que le pied posé sur le tapis
+recule de 50 à 60 cm. Ce n'est pas un décalage temporel : décaler les GRF de ±15 frames ne réduit pas la distance
+CoP-pied. Le CoP brut de la plateforme (`Frame.rawForcePlateCenterOfPressures`, lu avec `includeSensorData=True`),
+lui, bouge normalement (de 118 à 60 cm sur le même appui). Carter2023 n'a qu'une plateforme, un tapis instrumenté. C'est
+donc l'affectation de cette plateforme aux pieds, faite par AddBiomechanics, qui fige le CoP. Les forces des passages
+sont égales aux forces brutes et restent cohérentes : pas de force sur un pied en l'air.
 
-Conséquence : pour Carter2023, la force 3D par pied est utilisable, mais pas le CoP, donc pas le moment au point pied.
-On ne télécharge pas le reste de la source. ForceBody (arXiv 2611.22769) tire 67,5 % de ses essais de Carter2023 et ne
-fait pas ce contrôle : ses moments de réaction au sol (GRM) sur cette source reposent sur ce CoP figé.
+ForceBody (arXiv 2611.22769, données `kwonjoon/ForceBody` sur Hugging Face) part des mêmes fichiers `.b3d`. Il publie un
+CoP « mesuré » (`cop_foot_method` = `measured_cop_flip_xz_v2`) qui bouge (47 cm de déplacement, 3 cm du pied en médiane
+sur P004 en course). Les 270 essais Carter dont le CoP brut lui-même est inutilisable sont marqués `qc_cop_fixed_point`,
+et ForceBody les exclut des évaluations sur le CoP et les couples. Cette documentation est dans DETAILS.md, pas dans
+l'article.
+
+Conséquence : pour Carter2023, il faut le CoP brut de la plateforme, utilisable seulement en simple appui puisque la
+plateforme est unique (course : toujours ; marche : hors double appui). À vérifier aussi pour les autres sources
+dont le check est mauvais, en particulier vanderZee2022 et Moore2015 (tapis).
