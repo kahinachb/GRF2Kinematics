@@ -45,6 +45,7 @@ SOURCE_TASK = {
     "Moore2015": "walking",     # marche sur tapis, avec et sans perturbations
     "Fregly2012": "walking",    # variantes de marche (bouncy, crouch, medial thrust, smooth) et virages
     "Tiziana2019": "walking",   # marche, sur les talons, sur la pointe ; quelques escaliers, numeros differents par sujet
+    "vanderZee2022": "walking", # marche sur tapis (trial1, trial10...) ; l'essai « standing » reste debout
 }
 LI2021 = {"Trial29": "squat", "Trial30": "squat", "Trial34": "standing", "Trial35": "standing",  # flexion du genou
           "Trial36": "standing"}  # transfert de poids ; les autres essais de Li2021 sont de la marche
@@ -52,7 +53,7 @@ VALID = nimble.biomechanics.MissingGRFReason.notMissingGRF
 
 
 def task_of(name, source=None):
-    if source in SOURCE_TASK:
+    if source in SOURCE_TASK and not re.search(r"stand|static", name.lower()):
         return SOURCE_TASK[source]
     if source == "Li2021":
         return LI2021.get(name, "walking")
