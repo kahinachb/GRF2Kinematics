@@ -14,6 +14,7 @@ Reprise : un fichier deja present avec la bonne taille est saute ; relancer la c
 """
 import argparse
 import collections
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -31,7 +32,7 @@ def main():
     p.add_argument("--only", nargs="+", default=None, help="sources a garder (ex. Falisse2017 Han2023)")
     p.add_argument("--exclude", nargs="+", default=[], help="sources a sauter (ex. Carter2023)")
     p.add_argument("--max-subjects", type=int, default=None,
-                   help="garder au plus N sujets par split et par source (dossiers sujet tries par nom), pour un test")
+                   help="garder au plus N sujets par split et par source (tries par nom, morceaux _splitN regroupes), pour un test")
     p.add_argument("--list", action="store_true", help="afficher les tailles par dossier et quitter")
     args = p.parse_args()
 
@@ -46,12 +47,14 @@ def main():
             if (args.only and source not in args.only) or source in args.exclude:
                 continue
             sel.append(i)
-        if args.max_subjects is not None:  # sujet = 4e niveau du chemin (<split>/<bras>/<source>/<sujet>/...)
+        if args.max_subjects is not None:  # sujet = 4e niveau du chemin, morceaux <sujet>_splitN regroupes
+            subject = lambda i: re.sub(r"_split\d+$", "", i.filename.split("/")[3])
+            source_dir = lambda i: "/".join(i.filename.split("/")[:3])
             subj = collections.defaultdict(set)
             for i in sel:
-                subj["/".join(i.filename.split("/")[:3])].add(i.filename.split("/")[3])
+                subj[source_dir(i)].add(subject(i))
             keep = {d: set(sorted(v)[:args.max_subjects]) for d, v in subj.items()}
-            sel = [i for i in sel if i.filename.split("/")[3] in keep["/".join(i.filename.split("/")[:3])]]
+            sel = [i for i in sel if subject(i) in keep[source_dir(i)]]
         by_dir = collections.defaultdict(lambda: [0, 0])
         for i in sel:
             d = "/".join(i.filename.split("/")[:3]); by_dir[d][0] += 1; by_dir[d][1] += i.file_size
