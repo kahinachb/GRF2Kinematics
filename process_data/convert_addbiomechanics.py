@@ -29,7 +29,10 @@ avec --val-fraction des sujets train passes en validation (tirage fixe par sujet
 
 Environnement : nimblephysics, numpy < 2, pandas.
   python process_data/convert_addbiomechanics.py --root /pfcalcul/datasets/AddBiomechanics \\
-      --out /pfcalcul/datasets/AddBiomechanics_npz --arms With_Arm
+      --out /pfcalcul/datasets/AddBiomechanics_npz --arms With_Arm --check-csv results/addb_inventory/addb_grfm_check.csv
+
+Avec --check-csv, seuls les essais au verdict « ok » dans le check GRFM (check_addbiomechanics_grfm.py, meme --root)
+sont convertis : le masque usable ne teste ni les CoP ni la force sur un pied en l'air.
 """
 import argparse
 import hashlib
@@ -139,7 +142,13 @@ def main():
     p.add_argument("--load", type=float, default=20.0, help="force (N) au-dessus de laquelle un autre corps compte")
     p.add_argument("--min-run", type=int, default=30, help="morceau utilisable minimal (frames) pour garder l'essai ; la fenetre W se choisit a l'entrainement (W <= ce seuil pour toutes les donnees)")
     p.add_argument("--val-fraction", type=float, default=0.1)
+    p.add_argument("--check-csv", type=Path, default=None,
+                   help="addb_grfm_check.csv : ne garder que les essais au verdict « ok » (meme --root)")
     args = p.parse_args()
+    ok = None
+    if args.check_csv is not None:  # (fichier, nom d'essai) tous « ok » ; un homonyme non « ok » ecarte le nom
+        chk = pd.read_csv(args.check_csv, dtype=str, keep_default_na=False)
+        ok = set(chk.groupby(["file", "trial"]).problems.apply(lambda v: (v == "ok").all()).loc[lambda v: v].index)
 
     rows, skipped = [], []
     files = sorted(f for f in args.root.rglob("*.b3d") if args.arms in f.parts)
@@ -162,6 +171,9 @@ def main():
             task = task_of(name)
             if task in args.exclude_tasks:
                 skipped.append((str(f), name, f"tache exclue ({task})"))
+                continue
+            if ok is not None and (str(f.relative_to(args.root)), name) not in ok:
+                skipped.append((str(f), name, "verdict du check GRFM pas ok"))
                 continue
             types = [s.getProcessingPassType(i) for i in range(s.getTrialNumProcessingPasses(t))]
             if KIN not in types:
