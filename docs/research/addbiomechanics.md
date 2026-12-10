@@ -71,5 +71,18 @@ et ForceBody les exclut des évaluations sur le CoP et les couples. Cette docume
 l'article.
 
 Conséquence : pour Carter2023, il faut le CoP brut de la plateforme, utilisable seulement en simple appui puisque la
-plateforme est unique (course : toujours ; marche : hors double appui). À vérifier aussi pour les autres sources
-dont le check est mauvais, en particulier vanderZee2022 et Moore2015 (tapis).
+plateforme est unique en course. En marche, P004 a deux plateformes (une par bande) et le CoP brut reste juste en double
+appui (1,5 cm du pied en médiane, contre 6,9 cm pour le CoP des passages).
+
+## vanderZee2022 et Moore2015 : CoP correct, autres causes (vérifié le 10 décembre 2026)
+
+Un sujet de chaque (`p1`, `subject12`), deux plateformes chacun. Le CoP des passages est identique au CoP brut, à 1-2 cm
+du pied en médiane : pas le défaut de Carter2023.
+
+- **vanderZee2022** : plateformes mal mises à zéro. Sur le pied en l'air, la force verticale vaut en médiane jusqu'à
+  +29 N (droite) et -23 N (gauche) selon l'essai, avec un bruit de ±40 à 60 N (p10-p90). Avec le seuil de charge de
+  20 N du check, un pied en l'air paraît chargé : d'où le « double appui » à 94 % et la « force sur pied en l'air ».
+  Données probablement récupérables avec un seuil relatif au poids du corps (environ 8 % PC) et, au besoin, en
+  retranchant l'offset de chaque plateforme, estimé pendant la phase aérienne.
+- **Moore2015** : plateformes propres (pied en l'air ±10 N). Les essais rejetés sont probablement de vrais pas posés
+  sur l'autre bande (marche perturbée sur tapis à deux bandes) ; on garde les essais « ok ».
