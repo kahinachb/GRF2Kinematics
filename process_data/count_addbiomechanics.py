@@ -34,12 +34,28 @@ TASKS = [
     ("ramp", r"ramp|incline|decline|slope"),
     ("running", r"run|jog|sprint"),
     ("walking", r"walk|gait|treadmill|tm_|level|normal|fast|slow|speed"),
-    ("standing", r"stand|static|quiet|balance|calib"),
+    ("standing", r"stand|static|quiet|balance|calib|idl"),
+    ("stairs", r"_step_"),  # Han2023 : 20220513_step_2 = descente d'une marche
+    ("sport", r"tennis|serve"),
+    ("balance / yoga / dance", r"stretch"),
 ]
+# Sources dont les noms d'essais ne disent pas la tache (T016, t12, Trial29...). D'apres les protocoles publies et les
+# etiquettes source_task de ForceBody (manifest.csv de kwonjoon/ForceBody sur Hugging Face, memes fichiers .b3d).
+SOURCE_TASK = {
+    "Moore2015": "walking",     # marche sur tapis, avec et sans perturbations
+    "Fregly2012": "walking",    # variantes de marche (bouncy, crouch, medial thrust, smooth) et virages
+    "Tiziana2019": "walking",   # marche, sur les talons, sur la pointe ; quelques escaliers, numeros differents par sujet
+}
+LI2021 = {"Trial29": "squat", "Trial30": "squat", "Trial34": "standing", "Trial35": "standing",  # flexion du genou
+          "Trial36": "standing"}  # transfert de poids ; les autres essais de Li2021 sont de la marche
 VALID = nimble.biomechanics.MissingGRFReason.notMissingGRF
 
 
-def task_of(name):
+def task_of(name, source=None):
+    if source in SOURCE_TASK:
+        return SOURCE_TASK[source]
+    if source == "Li2021":
+        return LI2021.get(name, "walking")
     n = name.lower()
     for task, pat in TASKS:
         if re.search(pat, n):
@@ -70,7 +86,7 @@ def main():
             name = s.getTrialOriginalName(t) or s.getTrialName(t)
             missing = s.getMissingGRF(t)
             rows.append(dict(split=split, arms=arms, source=source, subject=subject, file=str(f.relative_to(args.root)),
-                             trial=name, task=task_of(name), frames=s.getTrialLength(t),
+                             trial=name, task=task_of(name, source), frames=s.getTrialLength(t),
                              valid=sum(1 for m in missing if m == VALID), dt=s.getTrialTimestep(t),
                              dofs=s.getNumDofs(), mass=s.getMassKg()))
         if k % 20 == 0:

@@ -193,7 +193,7 @@ def main():
         skels = {}  # un squelette par passage, lu une seule fois par sujet
         for t in range(s.getNumTrials()):
             name = s.getTrialOriginalName(t) or s.getTrialName(t)
-            task = task_of(name)
+            task = task_of(name, source)
             if task in args.exclude_tasks:
                 skipped.append((str(f), name, f"tache exclue ({task})"))
                 continue
