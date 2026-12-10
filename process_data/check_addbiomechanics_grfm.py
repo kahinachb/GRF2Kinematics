@@ -149,13 +149,14 @@ def main():
         except Exception as e:  # fichier vide ou tronque (il y en a dans l'archive)
             rows.append(dict(base, trial="", problems=f"fichier illisible: {str(e)[:60]}"))
             continue
+        skels = {}  # un squelette par passage, lu une seule fois par sujet
         for t in range(s.getNumTrials()):
             types = [s.getProcessingPassType(i) for i in range(s.getTrialNumProcessingPasses(t))]
             if KIN not in types:
                 rows.append(dict(base, trial=s.getTrialOriginalName(t), problems="pas de passage KINEMATICS"))
                 continue
             k_pass = types.index(KIN)
-            skel = s.readSkel(k_pass, ignoreGeometry=True)
+            skel = skels.get(k_pass) or skels.setdefault(k_pass, s.readSkel(k_pass, ignoreGeometry=True))
             r = dict(base, trial=s.getTrialOriginalName(t) or s.getTrialName(t), frames=s.getTrialLength(t),
                      dt=s.getTrialTimestep(t), **check_trial(s, t, skel, k_pass, args))
             r["valid_minutes"] = r["valid_frames_checked"] * args.stride * r["dt"] / 60

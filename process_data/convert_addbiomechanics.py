@@ -156,6 +156,7 @@ def main():
         except Exception:
             skipped.append((str(f), "", "fichier illisible"))
             continue
+        skels = {}  # un squelette par passage, lu une seule fois par sujet
         for t in range(s.getNumTrials()):
             name = s.getTrialOriginalName(t) or s.getTrialName(t)
             task = task_of(name)
@@ -167,7 +168,7 @@ def main():
                 skipped.append((str(f), name, "pas de passage KINEMATICS"))
                 continue
             k_pass = types.index(KIN)
-            skel = s.readSkel(k_pass, ignoreGeometry=True)
+            skel = skels.get(k_pass) or skels.setdefault(k_pass, s.readSkel(k_pass, ignoreGeometry=True))
             z, why = convert_trial(s, t, skel, k_pass, args)
             if z is None:
                 skipped.append((str(f), name, why))
