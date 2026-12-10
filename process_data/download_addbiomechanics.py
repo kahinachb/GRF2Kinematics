@@ -10,6 +10,7 @@ Reprise : un fichier deja present avec la bonne taille est saute ; relancer la c
   python process_data/download_addbiomechanics.py --list                     # tailles par dossier, rien telecharge
   python process_data/download_addbiomechanics.py --out /pfcalcul/datasets/AddBiomechanics --arms No_Arm
   python process_data/download_addbiomechanics.py --out ... --arms No_Arm --exclude Carter2023 Camargo2021
+  python process_data/download_addbiomechanics.py --out ... --arms With_Arm --splits train --only Carter2023 --max-subjects 3
 """
 import argparse
 import collections
@@ -29,6 +30,8 @@ def main():
     p.add_argument("--splits", nargs="+", default=["train", "test"], choices=["train", "test"])
     p.add_argument("--only", nargs="+", default=None, help="sources a garder (ex. Falisse2017 Han2023)")
     p.add_argument("--exclude", nargs="+", default=[], help="sources a sauter (ex. Carter2023)")
+    p.add_argument("--max-subjects", type=int, default=None,
+                   help="garder au plus N sujets par split et par source (dossiers sujet tries par nom), pour un test")
     p.add_argument("--list", action="store_true", help="afficher les tailles par dossier et quitter")
     args = p.parse_args()
 
@@ -43,6 +46,12 @@ def main():
             if (args.only and source not in args.only) or source in args.exclude:
                 continue
             sel.append(i)
+        if args.max_subjects is not None:  # sujet = 4e niveau du chemin (<split>/<bras>/<source>/<sujet>/...)
+            subj = collections.defaultdict(set)
+            for i in sel:
+                subj["/".join(i.filename.split("/")[:3])].add(i.filename.split("/")[3])
+            keep = {d: set(sorted(v)[:args.max_subjects]) for d, v in subj.items()}
+            sel = [i for i in sel if i.filename.split("/")[3] in keep["/".join(i.filename.split("/")[:3])]]
         by_dir = collections.defaultdict(lambda: [0, 0])
         for i in sel:
             d = "/".join(i.filename.split("/")[:3]); by_dir[d][0] += 1; by_dir[d][1] += i.file_size
