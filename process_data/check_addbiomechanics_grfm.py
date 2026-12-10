@@ -22,6 +22,10 @@ Les tests sur le CoP (confondus, hors du pied, inverses) ne portent que sur les 
     pose au sol (5e centile, sur l'essai, du point le plus bas entre calcaneus et orteils) mais recoit plus de
     --load-bw fois le poids du corps.
 
+CoP brut (--raw-cop-sources, Carter2023 par defaut) : le CoP des passages de traitement de Carter2023 reste fige
+pendant l'appui ; on prend celui de la plateforme brute qui porte la force du pied (fonction raw_cop). Colonne
+raw_cop_frac : part des contacts en charge ainsi remplaces.
+
 Decalage des plateformes (--zero-offset, par defaut) : certaines plateformes ne sont pas remises a zero (vanderZee2022 :
 jusqu'a ~30 N sous un pied en l'air). Pour chaque pied, le decalage est la mediane de sa force sur les frames ou il est
 en l'air (plus de --airborne m au-dessus de sa hauteur posee, au moins --min-air-frames frames) ; on le retranche avant
@@ -69,11 +73,44 @@ def airborne_offset(x, height, airborne, min_frames):
     return np.median(x[air], axis=0) if air.sum() >= min_frames else np.zeros(x.shape[1:])
 
 
-def check_trial(s, t, skel, k_pass, args):
+def raw_cop(frames, F, P, T=None, tol=0.01):
+    """Remplace le CoP de chaque contact par celui de la plateforme brute qui porte exactement sa force.
+
+    Carter2023 : le CoP des passages de traitement reste fige pendant l'appui, le CoP brut suit le pied (voir
+    docs/research/addbiomechanics.md). frames lues avec includeSensorData=True ; F, P, T (n, contacts, 3), repere du
+    labo (y vertical). Un contact prend la plateforme dont la force est a moins de tol * |F| + 1 N de la sienne (le
+    passage KINEMATICS garde les forces brutes) ; sinon (une plateforme pour deux pieds en double appui) il garde le
+    CoP du passage. Le moment libre devient vertical : composante verticale du moment du passage, transportee au CoP
+    brut (elle egale alors le moment vertical brut) ; les composantes horizontales, perdues par le passage, sont nulles
+    au CoP par definition. Renvoie P, T et la part des contacts en charge (> 1 N) remplaces."""
+    P = P.copy()
+    T = None if T is None else T.copy()
+    n_on = n_raw = 0
+    for j, fr in enumerate(frames):
+        RF = np.array(fr.rawForcePlateForces).reshape(-1, 3)
+        RP = np.array(fr.rawForcePlateCenterOfPressures).reshape(-1, 3)
+        for c in range(F.shape[1]):
+            nf = np.linalg.norm(F[j, c])
+            if nf <= 1:
+                continue
+            n_on += 1
+            if not len(RF):
+                continue
+            d = np.linalg.norm(RF - F[j, c], axis=1)
+            p = int(np.argmin(d))
+            if d[p] <= tol * nf + 1:
+                if T is not None:
+                    T[j, c] = [0.0, T[j, c, 1] + np.cross(P[j, c] - RP[p], F[j, c])[1], 0.0]
+                P[j, c] = RP[p]
+                n_raw += 1
+    return P, T, n_raw / max(n_on, 1)
+
+
+def check_trial(s, t, skel, k_pass, args, raw=False):
     contacts = list(s.getGroundForceBodies())
     feet = [c for c in contacts if c in FEET]
     others = [i for i, c in enumerate(contacts) if c not in FEET]
-    frames = list(s.readFrames(t, 0, s.getTrialLength(t), includeSensorData=False,
+    frames = list(s.readFrames(t, 0, s.getTrialLength(t), includeSensorData=raw,
                                includeProcessingPasses=True))[::args.stride]
     # statut lu sur l'essai : Frame.missingGRFReason n'est rempli que si on lit aussi les donnees capteurs
     valid = [m == VALID for m in s.getMissingGRF(t)][::args.stride]
@@ -88,6 +125,8 @@ def check_trial(s, t, skel, k_pass, args):
     i_r, i_l = contacts.index("calcn_r"), contacts.index("calcn_l")
     F = np.array([f.processingPasses[k_pass].groundContactForce for f in frames]).reshape(len(frames), -1, 3)
     P = np.array([f.processingPasses[k_pass].groundContactCenterOfPressure for f in frames]).reshape(len(frames), -1, 3)
+    if raw:
+        P, _, out["raw_cop_frac"] = raw_cop(frames, F, P)
     bodies = {n: skel.getBodyNode(n) for n in ["calcn_r", "toes_r", "calcn_l", "toes_l"]}
     pos = {n: np.zeros((len(frames), 3)) for n in bodies}
     for k, f in enumerate(frames):
@@ -155,6 +194,8 @@ def main():
     p.add_argument("--zero-offset", action=argparse.BooleanOptionalAction, default=True,
                    help="retrancher le decalage de chaque plateforme, mesure quand le pied est en l'air")
     p.add_argument("--min-air-frames", type=int, default=10, help="frames analysees en l'air minimales pour le decalage")
+    p.add_argument("--raw-cop-sources", nargs="*", default=["Carter2023"],
+                   help="sources dont le CoP est pris sur les plateformes brutes (CoP des passages fige)")
     p.add_argument("--cop-load", type=float, default=0.10,
                    help="tests sur le CoP seulement si le pied porte plus de cette part du poids du corps")
     p.add_argument("--merged", type=float, default=0.05)
@@ -188,7 +229,8 @@ def main():
             k_pass = types.index(KIN)
             skel = skels.get(k_pass) or skels.setdefault(k_pass, s.readSkel(k_pass, ignoreGeometry=True))
             r = dict(base, trial=s.getTrialOriginalName(t) or s.getTrialName(t), trial_index=t, frames=s.getTrialLength(t),
-                     dt=s.getTrialTimestep(t), **check_trial(s, t, skel, k_pass, args))
+                     dt=s.getTrialTimestep(t),
+                     **check_trial(s, t, skel, k_pass, args, raw=base["source"] in args.raw_cop_sources))
             r["valid_minutes"] = r["valid_frames_checked"] * args.stride * r["dt"] / 60
             r["feet_only_minutes"] = r.get("feet_only_frames", 0) * args.stride * r["dt"] / 60
             rows.append(r)

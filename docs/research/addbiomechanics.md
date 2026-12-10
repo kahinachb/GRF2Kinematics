@@ -74,6 +74,13 @@ Conséquence : pour Carter2023, il faut le CoP brut de la plateforme, utilisable
 plateforme est unique en course. En marche, P004 a deux plateformes (une par bande) et le CoP brut reste juste en double
 appui (1,5 cm du pied en médiane, contre 6,9 cm pour le CoP des passages).
 
+Mise en œuvre : `raw_cop` dans `check_addbiomechanics_grfm.py`, option `--raw-cop-sources` (Carter2023 par défaut) du
+check et de la conversion. Le moment libre devient vertical : c'est la composante verticale du moment du passage,
+transportée au CoP brut. Elle retombe alors sur le moment vertical brut, alors que les composantes horizontales du
+passage sont fausses. Résultat sur les 3 sujets : 355 essais « ok » sur 585 (au lieu de 24), 38,7 min (au lieu de 3,1).
+Course en descente, à plat et marche : bons. **Course en montée : 1 essai « ok » sur 90** (CoP hors du pied sur 9 % des
+frames), sans doute parce que le CoP est calculé dans le plan d'un tapis incliné ; non corrigé.
+
 ## vanderZee2022 et Moore2015 : CoP correct, autres causes (vérifié le 10 décembre 2026)
 
 Un sujet de chaque (`p1`, `subject12`), deux plateformes chacun. Le CoP des passages est identique au CoP brut, à 1-2 cm

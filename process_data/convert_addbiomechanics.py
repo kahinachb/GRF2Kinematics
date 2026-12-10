@@ -14,6 +14,9 @@ marqueurs seuls, pour que les forces ne fuient pas dans la cinematique) :
     (tilt, list, rotation) et la translation (tx, ty, tz) dans le repere du labo ;
   * masque usable (T,) : GRF fiables (getMissingGRF == notMissingGRF) ET aucun autre corps que les deux calcaneus
     en charge (> --load-bw fois le poids du corps) ;
+  * CoP brut (--raw-cop-sources, Carter2023 par defaut) : le CoP des passages de traitement de Carter2023 reste
+    fige pendant l'appui ; CoP de la plateforme brute qui porte la force du pied, moment libre vertical transporte a
+    ce CoP (raw_cop dans check_addbiomechanics_grfm.py ; raw_cop_frac = part des contacts en charge remplaces) ;
   * decalage des plateformes (--zero-offset, par defaut) : pour chaque pied, mediane du torseur au point origine du
     labo (force et moment) sur les frames utilisables ou le pied est en l'air (> --airborne m au-dessus de sa hauteur
     posee, au moins --min-air-frames frames), retranchee sur tout l'essai (grf_offset_<cote>_world, (6,) : F puis
@@ -50,7 +53,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_addbiomechanics_grfm import airborne_offset, foot_height  # noqa: E402
+from check_addbiomechanics_grfm import airborne_offset, foot_height, raw_cop  # noqa: E402
 from count_addbiomechanics import task_of  # noqa: E402
 
 VALID = nimble.biomechanics.MissingGRFReason.notMissingGRF
@@ -74,17 +77,20 @@ def resample(x, t_old, t_new, nearest=False):
     return out.reshape((len(t_new),) + x.shape[1:])
 
 
-def convert_trial(s, t, skel, k_pass, args):
+def convert_trial(s, t, skel, k_pass, args, raw=False):
     contacts = list(s.getGroundForceBodies())
     if not all(c in contacts for c in SIDES.values()):
         return None, "pas les deux pieds en contact"
-    frames = s.readFrames(t, 0, s.getTrialLength(t), includeSensorData=False, includeProcessingPasses=True)
+    frames = s.readFrames(t, 0, s.getTrialLength(t), includeSensorData=raw, includeProcessingPasses=True)
     n = len(frames)
     pp = [f.processingPasses[k_pass] for f in frames]
     q = np.array([p.pos for p in pp])
     F = np.array([p.groundContactForce for p in pp]).reshape(n, -1, 3)
     P = np.array([p.groundContactCenterOfPressure for p in pp]).reshape(n, -1, 3)
     T = np.array([p.groundContactTorque for p in pp]).reshape(n, -1, 3)
+    raw_frac = 0.0
+    if raw:  # CoP fige dans les passages (Carter2023) : CoP et moment libre vertical des plateformes brutes
+        P, T, raw_frac = raw_cop(frames, F, P, T)
     # statut lu sur l'essai : Frame.missingGRFReason n'est rempli que si on lit aussi les donnees capteurs
     valid = np.array([m == VALID for m in s.getMissingGRF(t)])[:n]
     others = [i for i, c in enumerate(contacts) if c not in SIDES.values()]
@@ -106,7 +112,7 @@ def convert_trial(s, t, skel, k_pass, args):
         usable = resample(usable, t_old, t_new, nearest=True)
         n = len(t_new)
 
-    out = {"q": q, "usable": usable}
+    out = {"q": q, "usable": usable, "raw_cop_frac": np.float32(raw_frac)}
     bodies = [skel.getBodyNode(b) for b in SIDES.values()]
     toes = [skel.getBodyNode(b.replace("calcn", "toes")) for b in SIDES.values()]
     rot, pos, toe_pos = np.zeros((2, n, 3, 3)), np.zeros((2, n, 3)), np.zeros((2, n, 3))
@@ -161,6 +167,8 @@ def main():
                    help="retrancher le decalage de chaque plateforme, mesure quand le pied est en l'air")
     p.add_argument("--airborne", type=float, default=0.05, help="pied en l'air : hauteur (m) au-dessus de sa pose")
     p.add_argument("--min-air-frames", type=int, default=50, help="frames en l'air minimales pour mesurer le decalage")
+    p.add_argument("--raw-cop-sources", nargs="*", default=["Carter2023"],
+                   help="sources dont le CoP est pris sur les plateformes brutes (CoP des passages fige)")
     p.add_argument("--min-run", type=int, default=30, help="morceau utilisable minimal (frames) pour garder l'essai ; la fenetre W se choisit a l'entrainement (W <= ce seuil pour toutes les donnees)")
     p.add_argument("--val-fraction", type=float, default=0.1)
     p.add_argument("--check-csv", type=Path, default=None,
@@ -206,7 +214,7 @@ def main():
                 continue
             k_pass = types.index(KIN)
             skel = skels.get(k_pass) or skels.setdefault(k_pass, s.readSkel(k_pass, ignoreGeometry=True))
-            z, why = convert_trial(s, t, skel, k_pass, args)
+            z, why = convert_trial(s, t, skel, k_pass, args, raw=source in args.raw_cop_sources)
             if z is None:
                 skipped.append((str(f), name, why))
                 continue
