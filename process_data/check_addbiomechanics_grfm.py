@@ -4,10 +4,11 @@ On ne veut que des essais ou chaque pied a sa propre mesure (force, CoP, moment)
 sol (pas de chaise sur le bassin). Pour chaque essai, sur les frames aux GRF fiables (getMissingGRF ==
 notMissingGRF), une frame sur --stride, passage KINEMATICS (IK sur marqueurs seuls) :
 
-  * autre contact : part des frames ou un corps autre que calcn_r / calcn_l recoit plus de --load N (par ex. le
+  * autre contact : part des frames ou un corps autre que calcn_r / calcn_l recoit plus de --load-bw fois le poids
+    du corps (par ex. le
     bassin sur une chaise instrumentee). Ces frames sont a exclure ; tous les tests suivants ne portent que sur les
     frames ou seuls les pieds touchent le sol ;
-  * double appui : part des frames ou les deux pieds sont en charge (> --load N) ;
+  * double appui : part des frames ou les deux pieds sont en charge (> --load-bw fois le poids du corps) ;
 Les tests sur le CoP (confondus, hors du pied, inverses) ne portent que sur les frames ou le pied porte plus de
 --cop-load fois le poids du corps : sous quelques dizaines de N, le CoP est trop bruite.
 
@@ -19,7 +20,12 @@ Les tests sur le CoP (confondus, hors du pied, inverses) ne portent que sur les 
   * pieds inverses : part des frames en charge ou le CoP d'un pied est plus proche de l'autre pied que du sien ;
   * force sur pied en l'air : part des frames ou un pied est a plus de --airborne m au-dessus de sa propre hauteur
     pose au sol (5e centile, sur l'essai, du point le plus bas entre calcaneus et orteils) mais recoit plus de
-    --load N.
+    --load-bw fois le poids du corps.
+
+Decalage des plateformes (--zero-offset, par defaut) : certaines plateformes ne sont pas remises a zero (vanderZee2022 :
+jusqu'a ~30 N sous un pied en l'air). Pour chaque pied, le decalage est la mediane de sa force sur les frames ou il est
+en l'air (plus de --airborne m au-dessus de sa hauteur posee, au moins --min-air-frames frames) ; on le retranche avant
+les tests. Colonnes offset_r_N / offset_l_N (composante verticale).
 
 Verdict par essai : « ok » si chaque taux est sous --tol, sinon la liste des problemes. Un essai avec un autre
 contact sur une partie des frames reste « ok » pour ses frames « pieds seuls » (colonne note). Sorties dans --out : addb_grfm_check.csv (une ligne par essai) et addb_grfm_check.md (bilan par source).
@@ -50,6 +56,19 @@ def dist_to_segment(p, a, b, back=0.0, front=0.0):
     return np.linalg.norm(p - (a + u[:, None] * ab), axis=1)
 
 
+def foot_height(heel, toes):
+    """Hauteur (m) du point le plus bas du pied (calcaneus ou orteils) au-dessus de ce pied pose (5e centile)."""
+    low = np.minimum(heel[:, 1], toes[:, 1])
+    return low - np.percentile(low, 5)
+
+
+def airborne_offset(x, height, airborne, min_frames):
+    """Decalage d'une voie de plateforme : mediane de x (n, ...) sur les frames ou le pied est a plus de airborne m
+    au-dessus de sa hauteur posee ; zero s'il y en a moins de min_frames (pied jamais en l'air, par ex. debout)."""
+    air = height > airborne
+    return np.median(x[air], axis=0) if air.sum() >= min_frames else np.zeros(x.shape[1:])
+
+
 def check_trial(s, t, skel, k_pass, args):
     contacts = list(s.getGroundForceBodies())
     feet = [c for c in contacts if c in FEET]
@@ -75,7 +94,15 @@ def check_trial(s, t, skel, k_pass, args):
         skel.setPositions(f.processingPasses[k_pass].pos)
         for n, b in bodies.items():
             pos[n][k] = b.getWorldTransform().translation()
-    load = np.linalg.norm(F, axis=2) > args.load  # (n, corps)
+    for side in "rl":
+        out[f"offset_{side}_N"] = 0.0
+        if args.zero_offset:
+            i = contacts.index(f"calcn_{side}")
+            o = airborne_offset(F[:, i], foot_height(pos[f"calcn_{side}"], pos[f"toes_{side}"]), args.airborne,
+                                args.min_air_frames)
+            F[:, i] -= o
+            out[f"offset_{side}_N"] = float(o[1])
+    load = np.linalg.norm(F, axis=2) > args.load_bw * s.getMassKg() * 9.81  # (n, corps)
     cop_ok = np.linalg.norm(F, axis=2) > args.cop_load * s.getMassKg() * 9.81  # CoP assez charge pour etre fiable
     other = load[:, others].any(1) if others else np.zeros(len(frames), bool)
     out["other_contact"] = other.mean()
@@ -101,9 +128,7 @@ def check_trial(s, t, skel, k_pass, args):
         d_other = dist_to_segment(P[:, i], pos[f"calcn_{other}"], pos[f"toes_{other}"], *m)
         off.append(d_own[on] > args.off_foot)
         swapped.append(d_other[on] < d_own[on])
-        low = np.minimum(pos[f"calcn_{side}"][:, 1], pos[f"toes_{side}"][:, 1])
-        low = low - np.percentile(low, 5)  # hauteur au-dessus de ce meme pied pose au sol
-        air.append(load[:, i] & (low > args.airborne))
+        air.append(load[:, i] & (foot_height(pos[f"calcn_{side}"], pos[f"toes_{side}"]) > args.airborne))
         out[f"cop_to_foot_median_{side}"] = float(np.median(d_own[on])) if on.any() else np.nan
     out["cop_off_foot"] = np.concatenate(off).mean() if sum(map(len, off)) else 0.0
     out["feet_swapped"] = np.concatenate(swapped).mean() if sum(map(len, swapped)) else 0.0
@@ -124,7 +149,12 @@ def main():
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--out", type=Path, default=Path("results/addb_inventory"))
     p.add_argument("--stride", type=int, default=5)
-    p.add_argument("--load", type=float, default=20.0, help="force (N) au-dessus de laquelle un corps est en charge")
+    p.add_argument("--load-bw", type=float, default=0.08,
+                   help="part du poids du corps au-dessus de laquelle un corps est en charge (vanderZee2022 : bruit "
+                        "de plateforme de +-40 a 60 N sous un pied en l'air)")
+    p.add_argument("--zero-offset", action=argparse.BooleanOptionalAction, default=True,
+                   help="retrancher le decalage de chaque plateforme, mesure quand le pied est en l'air")
+    p.add_argument("--min-air-frames", type=int, default=10, help="frames analysees en l'air minimales pour le decalage")
     p.add_argument("--cop-load", type=float, default=0.10,
                    help="tests sur le CoP seulement si le pied porte plus de cette part du poids du corps")
     p.add_argument("--merged", type=float, default=0.05)
@@ -153,11 +183,11 @@ def main():
         for t in range(s.getNumTrials()):
             types = [s.getProcessingPassType(i) for i in range(s.getTrialNumProcessingPasses(t))]
             if KIN not in types:
-                rows.append(dict(base, trial=s.getTrialOriginalName(t), problems="pas de passage KINEMATICS"))
+                rows.append(dict(base, trial=s.getTrialOriginalName(t), trial_index=t, problems="pas de passage KINEMATICS"))
                 continue
             k_pass = types.index(KIN)
             skel = skels.get(k_pass) or skels.setdefault(k_pass, s.readSkel(k_pass, ignoreGeometry=True))
-            r = dict(base, trial=s.getTrialOriginalName(t) or s.getTrialName(t), frames=s.getTrialLength(t),
+            r = dict(base, trial=s.getTrialOriginalName(t) or s.getTrialName(t), trial_index=t, frames=s.getTrialLength(t),
                      dt=s.getTrialTimestep(t), **check_trial(s, t, skel, k_pass, args))
             r["valid_minutes"] = r["valid_frames_checked"] * args.stride * r["dt"] / 60
             r["feet_only_minutes"] = r.get("feet_only_frames", 0) * args.stride * r["dt"] / 60
@@ -169,11 +199,12 @@ def main():
     rates = ["other_contact", "double_support", "cop_merged", "cop_off_foot", "feet_swapped",
              "force_on_airborne_foot"]
     df["ok"] = df.problems == "ok"
+    df["offset_N"] = df.reindex(columns=["offset_r_N", "offset_l_N"]).abs().max(axis=1)
     src = df.groupby(["arms", "source"]).agg(
         trials=("trial", "size"), trials_ok=("ok", "sum"),
         valid_minutes=("valid_minutes", "sum"),
         feet_only_minutes_ok=("feet_only_minutes", lambda v: v[df.loc[v.index, "ok"]].sum()),
-        **{r: (r, "mean") for r in rates}).reset_index()
+        **{r: (r, "mean") for r in rates}, offset_N_median=("offset_N", "median")).reset_index()
     prob = (df[~df.ok].assign(problem=df.problems.str.split(", ")).explode("problem")
             .groupby(["source", "problem"]).size().reset_index(name="trials"))
 
@@ -185,7 +216,8 @@ def main():
     text = f"""# Verification des GRFM AddBiomechanics (6D par pied, pieds separes, aucun autre contact)
 
 Script : `process_data/check_addbiomechanics_grfm.py`. Racine `{args.root}`. Frames aux GRF fiables, une sur
-{args.stride}, passage KINEMATICS. En charge : force > {args.load} N. Seuils : CoP confondus < {args.merged} m,
+{args.stride}, passage KINEMATICS. En charge : force > {args.load_bw:.0%} du poids du corps, decalage des plateformes
+{"retranche" if args.zero_offset else "garde"}. Seuils : CoP confondus < {args.merged} m,
 CoP hors du pied > {args.off_foot} m, pied en l'air > {args.airborne} m ; tolerance {args.tol:.0%} des frames
 ; frames avec un autre contact exclues des tests et des minutes « pieds seuls ». Les taux sont des moyennes sur les
 essais.

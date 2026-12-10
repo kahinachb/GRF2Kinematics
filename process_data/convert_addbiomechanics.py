@@ -13,7 +13,11 @@ marqueurs seuls, pour que les forces ne fuient pas dans la cinematique) :
   * angles : q (T, n_ddl) dans l'ordre et les noms du modele (q_columns_json). Pour le bassin, ce sont la rotation
     (tilt, list, rotation) et la translation (tx, ty, tz) dans le repere du labo ;
   * masque usable (T,) : GRF fiables (getMissingGRF == notMissingGRF) ET aucun autre corps que les deux calcaneus
-    en charge (> --load N) ;
+    en charge (> --load-bw fois le poids du corps) ;
+  * decalage des plateformes (--zero-offset, par defaut) : pour chaque pied, mediane du torseur au point origine du
+    labo (force et moment) sur les frames utilisables ou le pied est en l'air (> --airborne m au-dessus de sa hauteur
+    posee, au moins --min-air-frames frames), retranchee sur tout l'essai (grf_offset_<cote>_world, (6,) : F puis
+    M0). vanderZee2022 : jusqu'a ~30 N sous un pied en l'air ;
   * pour les verifications seulement (pas des entrees) : torseur d'origine de chaque pied dans le repere monde
     (y vertical) au point origine du labo (force_<cote>_world, moment_origin_<cote>_world), pose des pieds
     (foot_<cote>_rot (T, 3, 3), foot_<cote>_pos (T, 3)).
@@ -46,6 +50,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from check_addbiomechanics_grfm import airborne_offset, foot_height  # noqa: E402
 from count_addbiomechanics import task_of  # noqa: E402
 
 VALID = nimble.biomechanics.MissingGRFReason.notMissingGRF
@@ -83,7 +88,8 @@ def convert_trial(s, t, skel, k_pass, args):
     # statut lu sur l'essai : Frame.missingGRFReason n'est rempli que si on lit aussi les donnees capteurs
     valid = np.array([m == VALID for m in s.getMissingGRF(t)])[:n]
     others = [i for i, c in enumerate(contacts) if c not in SIDES.values()]
-    other = (np.linalg.norm(F[:, others], axis=2) > args.load).any(1) if others else np.zeros(n, bool)
+    other = ((np.linalg.norm(F[:, others], axis=2) > args.load_bw * s.getMassKg() * 9.81).any(1) if others
+             else np.zeros(n, bool))
     usable = valid & ~other
     # torseur de chaque pied au point origine du labo : continu (nul quand le pied ne porte rien, alors que le CoP
     # saute), donc on peut l'interpoler sans casser la coherence force / moment
@@ -102,12 +108,22 @@ def convert_trial(s, t, skel, k_pass, args):
 
     out = {"q": q, "usable": usable}
     bodies = [skel.getBodyNode(b) for b in SIDES.values()]
-    rot, pos = np.zeros((2, n, 3, 3)), np.zeros((2, n, 3))
+    toes = [skel.getBodyNode(b.replace("calcn", "toes")) for b in SIDES.values()]
+    rot, pos, toe_pos = np.zeros((2, n, 3, 3)), np.zeros((2, n, 3)), np.zeros((2, n, 3))
     for k in range(n):
         skel.setPositions(q[k])
         for j, b in enumerate(bodies):
             W = b.getWorldTransform()
             rot[j, k], pos[j, k] = W.rotation(), W.translation()
+            toe_pos[j, k] = toes[j].getWorldTransform().translation()
+    for j, side in enumerate(SIDES):
+        o = np.zeros(6)
+        if args.zero_offset:
+            o = airborne_offset(np.c_[F[:, j], M0[:, j]][usable], foot_height(pos[j], toe_pos[j])[usable],
+                                args.airborne, args.min_air_frames)
+            F[:, j] -= o[:3]
+            M0[:, j] -= o[3:]
+        out[f"grf_offset_{side}_world"] = o
     for j, side in enumerate(SIDES):
         Rt = np.transpose(rot[j], (0, 2, 1))
         M = M0[:, j] - np.cross(pos[j], F[:, j])  # moment a l'origine du pied, repere monde
@@ -139,16 +155,25 @@ def main():
     p.add_argument("--arms", default="With_Arm", choices=["With_Arm", "No_Arm"])
     p.add_argument("--exclude-tasks", nargs="*", default=["sit-to-stand"])
     p.add_argument("--fps", type=float, default=100.0)
-    p.add_argument("--load", type=float, default=20.0, help="force (N) au-dessus de laquelle un autre corps compte")
+    p.add_argument("--load-bw", type=float, default=0.08,
+                   help="part du poids du corps au-dessus de laquelle un autre corps compte (comme le check)")
+    p.add_argument("--zero-offset", action=argparse.BooleanOptionalAction, default=True,
+                   help="retrancher le decalage de chaque plateforme, mesure quand le pied est en l'air")
+    p.add_argument("--airborne", type=float, default=0.05, help="pied en l'air : hauteur (m) au-dessus de sa pose")
+    p.add_argument("--min-air-frames", type=int, default=50, help="frames en l'air minimales pour mesurer le decalage")
     p.add_argument("--min-run", type=int, default=30, help="morceau utilisable minimal (frames) pour garder l'essai ; la fenetre W se choisit a l'entrainement (W <= ce seuil pour toutes les donnees)")
     p.add_argument("--val-fraction", type=float, default=0.1)
     p.add_argument("--check-csv", type=Path, default=None,
                    help="addb_grfm_check.csv : ne garder que les essais au verdict « ok » (meme --root)")
     args = p.parse_args()
     ok = None
-    if args.check_csv is not None:  # (fichier, nom d'essai) tous « ok » ; un homonyme non « ok » ecarte le nom
+    if args.check_csv is not None:
         chk = pd.read_csv(args.check_csv, dtype=str, keep_default_na=False)
-        ok = set(chk.groupby(["file", "trial"]).problems.apply(lambda v: (v == "ok").all()).loc[lambda v: v].index)
+        if "trial_index" in chk:  # (fichier, indice d'essai) : exact, meme quand un essai est coupe en morceaux homonymes
+            ok = set(zip(chk.file[chk.problems == "ok"], chk.trial_index[chk.problems == "ok"].astype(int)))
+        else:  # ancien CSV : (fichier, nom d'essai) tous « ok » ; un homonyme non « ok » ecarte le nom
+            ok = set(chk.groupby(["file", "trial"]).problems.apply(lambda v: (v == "ok").all()).loc[lambda v: v].index)
+        by_index = "trial_index" in chk
 
     rows, skipped = [], []
     files = sorted(f for f in args.root.rglob("*.b3d") if args.arms in f.parts)
@@ -172,7 +197,7 @@ def main():
             if task in args.exclude_tasks:
                 skipped.append((str(f), name, f"tache exclue ({task})"))
                 continue
-            if ok is not None and (str(f.relative_to(args.root)), name) not in ok:
+            if ok is not None and (str(f.relative_to(args.root)), t if by_index else name) not in ok:
                 skipped.append((str(f), name, "verdict du check GRFM pas ok"))
                 continue
             types = [s.getProcessingPassType(i) for i in range(s.getTrialNumProcessingPasses(t))]
