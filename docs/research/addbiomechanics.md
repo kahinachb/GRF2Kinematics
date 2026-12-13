@@ -136,9 +136,10 @@ Conséquences :
 - **Très peu de squats : 4,3 min sur 11 sujets (0,3 % du jeu).** Le jeu apprend surtout la marche et la course ; pour
   nos squats réels, il faudra pondérer les tâches rares ou affiner sur nos données.
 - **8 fichiers illisibles** (« Caught an unknown exception! » à l'ouverture) : Han2023 `s003_split0` (test),
-  `s004_split0` à `s007_split0` (train) ; Tiziana2019 `Subject21`, `Subject29`, `Subject36`. Cinq sujets Han2023
-  consécutifs, tous `split0` : peut-être un défaut de lecture plutôt qu'un téléchargement tronqué ; à retélécharger
-  pour trancher.
+  `s004_split0` à `s007_split0` (train) ; Tiziana2019 `Subject21`, `Subject29`, `Subject36`. **Défaut de l'archive,
+  pas du téléchargement** (vérifié le 13 décembre 2026) : retéléchargés, ils sont identiques octet pour octet
+  (`cmp`) et font moins de 5 Mo dans l'archive (« 0.00 Go »). Rien à récupérer ; la conversion les saute. Perte :
+  3 sujets Tiziana2019 sur 50 (marche) et 5 morceaux `split0` de Han2023 (leurs autres morceaux sont lisibles).
 - **vanderZee2022 garde 46 min sur 297.** Le CoP n'est pas en cause (3-4 cm du pied en médiane, essais ok ou non) :
   le bruit des plateformes donne en médiane 15 % de frames « CoP hors du pied » et 8 % « force sur pied en l'air »,
   au-dessus de la tolérance de 5 %. Décalage médian retranché : +28 N à droite, -12 N à gauche. Essais ok très
