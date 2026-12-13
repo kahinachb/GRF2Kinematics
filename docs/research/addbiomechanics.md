@@ -93,3 +93,53 @@ du pied en médiane : pas le défaut de Carter2023.
   retranchant l'offset de chaque plateforme, estimé pendant la phase aérienne.
 - **Moore2015** : plateformes propres (pied en l'air ±10 N). Les essais rejetés sont probablement de vrais pas posés
   sur l'autre bande (marche perturbée sur tapis à deux bandes) ; on garde les essais « ok ».
+
+## Vérification sur tout le jeu With_Arm (pfcalcul, 11 décembre 2026)
+
+`check_addbiomechanics_grfm.py` avec les réglages par défaut (charge > 8 % PC, décalage des plateformes retranché, CoP
+brut pour Carter2023, une frame sur 5, tolérance 5 %), sur les 463 `.b3d` With_Arm de `/pfcalcul/datasets/AddBiomechanics`
+(les nombres de fichiers par source sont ceux du serveur ; Li2021 et Uhlrich2023 n'existent que dans le test officiel).
+Résultat dans `results/addb_inventory/addb_grfm_check.{csv,md}` (non versionné). Minutes « ok » : frames pieds seuls des
+essais au verdict « ok » ; la conversion garde aussi un masque par frame, qui récupère des fenêtres des essais refusés.
+
+**Par source** : 21 h utilisables, dont 74 % Carter2023 et 20 % Moore2015.
+
+| Source | Essais ok | Minutes valides | Minutes ok |
+|---|---|---|---|
+| Carter2023 | 8002 / 9235 | 1074 | 930 |
+| Moore2015 | 1018 / 1115 | 270 | 247 |
+| vanderZee2022 | 210 / 1267 | 297 | 46 |
+| Han2023 | 233 / 264 | 19 | 18 |
+| Uhlrich2023 | 139 / 161 | 8,3 | 8,1 |
+| Li2021 | 63 / 65 | 6,4 | 6,0 |
+| Tiziana2019 | 899 / 911 | 5,3 | 5,2 |
+| Fregly2012 | 78 / 78 | 2,2 | 2,2 |
+| Hammer2013 | 39 / 40 | 1,4 | 1,4 |
+| Falisse2017 | 58 / 78 | 2,0 | 0,5 (autre contact sur 53 % des frames : chaise) |
+
+**Par tâche** (tâche déduite du nom d'essai, règles de `count_addbiomechanics.py`) :
+
+| Tâche | Essais ok | Sujets | Minutes ok | Sources |
+|---|---|---|---|---|
+| Course | 6561 | 60 | 736 | Carter2023 734 |
+| Marche | 3642 | 143 | 480 | Moore2015 247, Carter2023 173, vanderZee2022 46 |
+| Debout | 221 | 67 | 26 | Carter2023 23 |
+| Équilibre / yoga / danse | 138 | 7 | 10,5 | Han2023 |
+| Squat | 25 | 11 | 4,3 | Uhlrich2023 3,6 (8 sujets), Li2021 0,6, Han2023 0,2 |
+| Sit-to-stand | 61 | 24 | 4,0 | Uhlrich2023 2,1, Han2023 1,9 ; Falisse2017 0 (chaise) |
+| Saut | 77 | 13 | 3,0 | Han2023 2,3, Uhlrich2023 0,7 |
+| Sport (tennis) | 12 | 2 | 0,6 | Han2023 |
+| Escaliers | 2 | 1 | 0,1 | Han2023 |
+
+Conséquences :
+
+- **Très peu de squats : 4,3 min sur 11 sujets (0,3 % du jeu).** Le jeu apprend surtout la marche et la course ; pour
+  nos squats réels, il faudra pondérer les tâches rares ou affiner sur nos données.
+- **8 fichiers illisibles** (« Caught an unknown exception! » à l'ouverture) : Han2023 `s003_split0` (test),
+  `s004_split0` à `s007_split0` (train) ; Tiziana2019 `Subject21`, `Subject29`, `Subject36`. Cinq sujets Han2023
+  consécutifs, tous `split0` : peut-être un défaut de lecture plutôt qu'un téléchargement tronqué ; à retélécharger
+  pour trancher.
+- **vanderZee2022 garde 46 min sur 297.** Le CoP n'est pas en cause (3-4 cm du pied en médiane, essais ok ou non) :
+  le bruit des plateformes donne en médiane 15 % de frames « CoP hors du pied » et 8 % « force sur pied en l'air »,
+  au-dessus de la tolérance de 5 %. Décalage médian retranché : +28 N à droite, -12 N à gauche. Essais ok très
+  variables selon le sujet (p5 : 1 / 116, p3 : 45 / 131). Marche sur tapis seulement : pas prioritaire.
