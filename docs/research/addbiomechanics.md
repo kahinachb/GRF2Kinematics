@@ -144,3 +144,34 @@ Conséquences :
   le bruit des plateformes donne en médiane 15 % de frames « CoP hors du pied » et 8 % « force sur pied en l'air »,
   au-dessus de la tolérance de 5 %. Décalage médian retranché : +28 N à droite, -12 N à gauche. Essais ok très
   variables selon le sujet (p5 : 1 / 116, p3 : 45 / 131). Marche sur tapis seulement : pas prioritaire.
+
+## Conversion du jeu With_Arm (pfcalcul, 14 décembre 2026)
+
+`convert_addbiomechanics.py` avec les réglages par défaut et `--check-csv` du check ci-dessus, vers
+`/pfcalcul/datasets/AddBiomechanics_npz` (2,7 Go). 11 962 essais convertis, 1252 écartés ; erreur max de l'aller-retour
+repère pied -> monde : 1,6e-5 poids du corps. Sujets : 116 train, 17 validation, 26 test ; chaque source a au moins un
+sujet de test, sauf Li2021 (un seul sujet, en train).
+
+| Split | Minutes `usable` | Essais propres (`trial_ok`) | Frames `clean` |
+|---|---|---|---|
+| train | 1199 | 896 | 1113 |
+| validation | 159 | 119 | 147 |
+| test | 273 | 200 | 241 |
+| total | 27,2 h | 20,2 h | 25,0 h |
+
+Squats : 9 sujets et 3,4 min en train, 1 sujet en validation, 1 en test (0,4 min) : le score squat sur le test
+AddBiomechanics n'a pas de sens, le test squat reste nos données réelles. Course et marche : 97 % du train.
+
+Écartés : 1165 essais dont le plus long morceau `usable` fait moins de 30 frames, 79 sit-to-stand, 8 fichiers vides.
+
+- **844 essais Carter2023 « ok » au check sont écartés à la conversion**, presque tous des courses en descente
+  (`downhillrun_*`, 871 des 921 essais Carter écartés). Ils ont 53 min de frames aux GRF fiables, mais jamais 30
+  frames consécutives : les frames fiables sont éparpillées. Le check, qui ne lit qu'une frame sur 5, ne le voit pas.
+  Les 930 min « ok » de Carter2023 ci-dessus sont donc surestimées d'environ 50 min. Cause supposée (non vérifiée frame
+  par frame) : `getMissingGRF` marque une frame sur deux ou trois dans ces essais.
+- **Les morceaux `clean` sont courts** : le masque applique les tests du check frame par frame, sans la tolérance de
+  5 %. Plus long morceau `clean` en médiane : 148 frames (1,5 s) dans les essais `trial_ok = 1`, 34 dans les autres,
+  30 pour vanderZee2022. Essais ayant un morceau `clean` d'au moins W frames : 90 % (W = 30), 57 % (W = 100), 32 %
+  (W = 200). Les 25 h `clean` sont donc éparpillées : pour des fenêtres d'environ 1 s ou plus, la sélection par essais
+  propres (`trial_ok = 1`, fenêtres dans `usable`) garde plus de données. Minutes réelles par longueur de fenêtre : à
+  calculer sur les masques des `.npz`.
