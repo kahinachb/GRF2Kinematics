@@ -77,15 +77,16 @@ class AddBData:
 
 
 def load_addb(root, splits=("train", "validation", "test"), selection="trials", tasks=None, exclude_tasks=(),
-              sources=None, arms=True, pelvis_gravity=True, min_frames=1):
-    """Charge les morceaux de chaque split. tasks / sources : listes a garder (None = tout) ; exclude_tasks : a
-    retirer ; min_frames : morceaux plus courts ignores (W pour ne garder que ceux qui donnent une fenetre)."""
+              sources=None, arms=True, pelvis_gravity=True, min_frames=1, subjects=None):
+    """Charge les morceaux de chaque split. tasks / sources / subjects : listes a garder (None = tout) ;
+    exclude_tasks : a retirer ; min_frames : morceaux plus courts ignores (W pour ne garder que ceux qui donnent une
+    fenetre)."""
     if selection not in ("trials", "windows"):
         raise ValueError(f"selection inconnue : {selection!r} (trials ou windows)")
     root = Path(root)
     rows = [r for r in csv.DictReader(open(root / "variant_splits.csv"))
             if (tasks is None or r["task"] in tasks) and r["task"] not in exclude_tasks
-            and (sources is None or r["source"] in sources)
+            and (sources is None or r["source"] in sources) and (subjects is None or r["subject"] in subjects)
             and (selection == "windows" or r["trial_ok"] == "1")]
     out, kept, names = {}, {}, None
     for split in splits:
