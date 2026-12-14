@@ -35,6 +35,10 @@ COMBINED_ORIG_CONTDEPTH = DATA / "GRF2Kinematics_combined_original_ContinuousDep
 # test originaux (process_data/make_pilot_split.py, index DATA/Kahina_flow_matching_handoff/)
 PILOT_WEIGHTED = DATA / "GRF2Kinematics_pilot_weighted"
 
+# AddBiomechanics converti (process_data/convert_addbiomechanics.py, #17) ; sur pfcalcul :
+# /pfcalcul/datasets/AddBiomechanics_npz (passer --data-root)
+ADDB_NPZ = DATA / "AddBiomechanics_npz"
+
 # Anciens datasets (experiences precedentes)
 BILATERAL_CJ1000 = DATA / "GRF2Kinematics_Christine_Jovana_1000" / "GRF2Kinematics_bilateral"
 REAL_REFS_CJ = DATA / "GRF2Kine_real_refs"                 # essais reels Christine/Jovana (prepare_real_references.py)
@@ -47,4 +51,5 @@ RESULTS = REPO / "results"
 FM_BILATERAL = RESULTS / "fm_causal_bilateral"  # FM causal bilateral (train_fm_causal_bilateral.py, LOSO, IK)
 RIDGE_BILATERAL = RESULTS / "ridge_bilateral"   # baselines Ridge sur le dataset bilateral
 LSTM_BILATERAL = RESULTS / "lstm_bilateral"     # baselines (Bi-)LSTM-MLP (train_lstm_bilateral.py)
+FM_ADDB = RESULTS / "fm_addb"                   # FM causal sur AddBiomechanics (train_fm_addb.py)
 ARCHIVE = RESULTS / "archive"                   # resultats des anciennes experiences
