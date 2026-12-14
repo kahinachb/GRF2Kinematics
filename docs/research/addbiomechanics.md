@@ -166,9 +166,15 @@ AddBiomechanics n'a pas de sens, le test squat reste nos données réelles. Cour
 
 - **844 essais Carter2023 « ok » au check sont écartés à la conversion**, presque tous des courses en descente
   (`downhillrun_*`, 871 des 921 essais Carter écartés). Ils ont 53 min de frames aux GRF fiables, mais jamais 30
-  frames consécutives : les frames fiables sont éparpillées. Le check, qui ne lit qu'une frame sur 5, ne le voit pas.
-  Les 930 min « ok » de Carter2023 ci-dessus sont donc surestimées d'environ 50 min. Cause supposée (non vérifiée frame
-  par frame) : `getMissingGRF` marque une frame sur deux ou trois dans ces essais.
+  frames consécutives. Les 930 min « ok » de Carter2023 ci-dessus sont donc surestimées d'environ 50 min.
+  Cause (vérifiée sur 4 essais `downhillrun_fast_1` de P004, 250 Hz) : **AddBiomechanics marque les appuis entiers
+  comme GRF manquante**. Sur 2000 frames, environ 900 sont marquées, surtout `missingBlip` (550-720) et
+  `forceDiscrepancy` (170-240). La force brute de la plateforme vaut 310-480 N en médiane sur les frames marquées
+  (des appuis) ; sur les frames fiables elle vaut 0 N en médiane sur 2 essais sur 4 (surtout des phases de vol).
+  Morceaux fiables : 35-65 frames à 250 Hz, soit 14-26 frames à 100 Hz, sous le seuil de 30. Le check passe ces essais
+  parce qu'il ne teste que les frames fiables. **Décision (14 décembre 2026) : on abandonne ces essais.** Les
+  récupérer demanderait d'ignorer le marquage `forceDiscrepancy` (forces incohérentes avec le mouvement), que nos tests
+  ne savent pas voir, pour environ 50 min de course alors qu'il en reste 735.
 - **Les morceaux `clean` sont courts** : le masque applique les tests du check frame par frame, sans la tolérance de
   5 %. Plus long morceau `clean` en médiane : 148 frames (1,5 s) dans les essais `trial_ok = 1`, 34 dans les autres,
   30 pour vanderZee2022. Essais ayant un morceau `clean` d'au moins W frames : 90 % (W = 30), 57 % (W = 100), 32 %
