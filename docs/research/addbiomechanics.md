@@ -181,3 +181,56 @@ AddBiomechanics n'a pas de sens, le test squat reste nos données réelles. Cour
   (W = 200). Les 25 h `clean` sont donc éparpillées : pour des fenêtres d'environ 1 s ou plus, la sélection par essais
   propres (`trial_ok = 1`, fenêtres dans `usable`) garde plus de données. Minutes réelles par longueur de fenêtre : à
   calculer sur les masques des `.npz`.
+
+## FM causal vs régression MSE et évaluation générative (21 décembre 2026)
+
+Comparaison à architecture identique (`CausalFlowModel`, `dim=128`, `heads=4`, `layers=3`, essais propres `trial_ok = 1`,
+sans rééquilibrage des tâches) sur les 26 sujets du split `test` :
+- `results/fm_addb/baseline` : FM causal évalué avec 1 tirage aléatoire indépendant par frame (`N = 1`) ;
+- `results/fm_addb/baseline_z0` (`analysis/eval_fm_addb_z0.py`) : même checkpoint FM évalué en mode déterministe depuis
+  le centre de la gaussienne (`x_0 = 0`, 20 pas Heun) ;
+- `results/fm_addb/baseline_mse` (`--loss mse`) : régression directe MSE (1 passe).
+
+### Précision sur tout le split `test` (`all`, incluant les 8 DDL figés à 0 comme `summary.csv`)
+
+| W | Jambes `FM N=1` | Jambes `FM z=0` | Jambes `MSE` | CC jambes `z=0` / `MSE` | Tronc `z=0` / `MSE` | Bras `z=0` / `MSE` | Bassin `z=0` / `MSE` |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 8,69° | 6,53° | 6,52° | 0,79 / 0,80 | 7,46° / 7,30° | 9,34° / 9,46° | 5,90° / 5,89° |
+| 50 | 5,93° | **4,68°** | 4,82° | **0,92** / 0,91 | 5,73° / 5,65° | 8,84° / 8,77° | 5,67° / 5,54° |
+| 100 | 5,80° | **4,75°** | 4,98° | 0,91 / 0,91 | 5,63° / 5,54° | 8,79° / 8,54° | 5,67° / 5,24° |
+
+- **Bruit d'inférence `N = 1` vs `z = 0`** : un tirage aléatoire indépendant à chaque frame pénalise le FM de 1 à 2° et
+  introduit une forte rugosité temporelle (sur `Moore2015/subject10` essai `T063`, ×5,2 sur les jambes et ×15,3 sur les
+  bras). Passer à `z = 0` (ou à un bruit `fixed-z` constant sur l'essai) ramène la rugosité à ×1,1–×1,4 (équivalent à
+  la MSE, ×1,2–×1,5).
+- **`FM z=0` vs `MSE`** : à comparaison juste (déterministe vs déterministe), `FM z=0` devance légèrement `MSE` sur les
+  jambes (`4,35°` vs `4,47°` en course et `4,49°` vs `4,66°` en marche à W = 50), tandis que `MSE` devance légèrement
+  `FM z=0` sur le tronc, les bras et l'inclinaison du bassin (~0,1 à 0,4°). `W = 50` (0,5 s) fait aussi bien voire mieux
+  que `W = 100` (1 s) sur les jambes pour les deux modèles.
+
+### Évaluation de l'aspect génératif (`results/fm_addb/baseline_uncertainty`, `N = 20`, `fixed-z` par essai)
+
+Script : `analysis/eval_fm_addb_uncertainty.py`, sur les **23 DDL actifs** uniquement (les 8 DDL figés à 0 — `subtalar`,
+`mtp`, `wrist_flex`, `wrist_dev` G/D — sont exclus des moyennes).
+
+- **Calibration** : couverture `[min, max]` de **83,8 %** à W = 50 (**79,2 %** à W = 100) pour une théorie de 90,5 %,
+  ratio `std / RMSE` = **0,72** (contre 11 % et 0,06 sur les squats synthétiques). Sur `standing`, couverture de **92,0 %**.
+- **Hiérarchie d'observabilité et détection hors-distribution (OOD)** : sans étiquette de tâche en entrée, la `std` du FM
+  reflète les DDL peu observables (tronc 3,5° < jambes 4,9° < bras 9,0° à W = 50) et **double sur les tâches rares ou
+  ambiguës** (`running` 6,3°, `walking` 6,5°, `standing` 8,9°, `squat` 9,7°, `balance/yoga` 13,0°, `jump` 13,6°). Sur les
+  tâches non cycliques, les 20 % de frames les plus incertaines ont 1,8× à 4,6× plus d'erreur (jusqu'à 8,0× sur les bras
+  en `balance/yoga`).
+- **Limites** : en locomotion cyclique (`running`, `walking`), l'incertitude varie très peu d'une frame à l'autre
+  (Spearman ≈ 0,01–0,04 ; en course, la `std` n'augmente que de +3 % en phase de vol, la fenêtre de 0,5–1 s lissant la
+  courte phase aérienne). Sur les tâches très rares, la `std` monte dans le bon sens mais reste optimiste (`std / RMSE`
+  ≈ 0,34–0,47).
+- **Best-of-20 (`fixed-z` par essai)** : améliore nettement `z = 0` sur les tâches ambiguës (`balance/yoga` bras : 48,5° →
+  33,9° ; `standing` tronc : 3,9° → 2,5° ; `walking` tronc : 5,4° → 3,9°).
+
+### Décision (21 décembre 2026)
+
+- **On reste sur le FM causal**, en utilisant **`z = 0` par défaut** pour la prédiction ponctuelle (et `fixed-z` / tirages
+  multiples pour l'incertitude ou la génération multi-hypothèses).
+- **On garde `baseline_mse` comme ablation** (même architecture) pour montrer que le FM ne sacrifie pas la précision sur
+  les jambes tout en apportant une incertitude calibrée exploitable (ex. pondération d'IK post-hoc).
+- **Note métriques** : dans les tableaux publiés, exclure les 8 DDL figés à 0 des moyennes régionales.

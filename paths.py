@@ -39,6 +39,9 @@ PILOT_WEIGHTED = DATA / "GRF2Kinematics_pilot_weighted"
 # /pfcalcul/datasets/AddBiomechanics_npz (passer --data-root)
 ADDB_NPZ = DATA / "AddBiomechanics_npz"
 
+# Zenno v1 (MuJoCo 960 Hz -> 60 Hz, rig cosmik 38 DDL, 1975 h) sur pfcalcul
+ZENNO_V1 = Path("/pfcalcul/datasets/zenno/zenno_v1")
+
 # Anciens datasets (experiences precedentes)
 BILATERAL_CJ1000 = DATA / "GRF2Kinematics_Christine_Jovana_1000" / "GRF2Kinematics_bilateral"
 REAL_REFS_CJ = DATA / "GRF2Kine_real_refs"                 # essais reels Christine/Jovana (prepare_real_references.py)
@@ -52,4 +55,5 @@ FM_BILATERAL = RESULTS / "fm_causal_bilateral"  # FM causal bilateral (train_fm_
 RIDGE_BILATERAL = RESULTS / "ridge_bilateral"   # baselines Ridge sur le dataset bilateral
 LSTM_BILATERAL = RESULTS / "lstm_bilateral"     # baselines (Bi-)LSTM-MLP (train_lstm_bilateral.py)
 FM_ADDB = RESULTS / "fm_addb"                   # FM causal sur AddBiomechanics (train_fm_addb.py)
+FM_ZENNO = RESULTS / "fm_zenno"                 # FM causal sur zenno_v1 (train_fm_zenno.py)
 ARCHIVE = RESULTS / "archive"                   # resultats des anciennes experiences
