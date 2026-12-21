@@ -157,9 +157,9 @@ def main():
     p.add_argument("--converted", type=Path, default=None,
                    help=".npz de convert_addbiomechanics.py pour cet essai : fleche bleue recalculee depuis les GRFM "
                         "dans le repere du pied (doit etre alignee avec la fleche verte)")
-    p.add_argument("--pred", type=Path, default=None,
-                   help=".npz de prediction (q_pred, names, dt, start_frame) : squelette predit en bleu "
-                        "(bassin de la reference)")
+    p.add_argument("--pred", type=Path, nargs="+", default=None,
+                   help="un ou plusieurs .npz de prediction (q_pred, names, dt, start_frame) : superpose les modeles "
+                        "predits en couleur (bassin de la reference)")
     p.add_argument("--pred-offset", type=float, default=0.0,
                    help="decalage lateral en m (axe z OpenSim) du squelette predit pour voir cote a cote (defaut 0)")
     p.add_argument("--pred-pelvis-tilt", action="store_true",
@@ -225,38 +225,45 @@ def main():
         conv_dt = float(conv["dt"])
         for side in ("left", "right"):
             root["force_converted"][side].set_object(g.Cylinder(1.0, 0.005), mat(0x2266ff))
-    pred_q = None
+    preds = []
+    pred_colors = [0x2277ff, 0x00bbcc, 0xee7722, 0xaa44dd, 0x22aa55, 0xee3377]
     if args.pred is not None:
-        pred_npz = np.load(args.pred, allow_pickle=True)
-        pred_q = np.asarray(pred_npz["q_pred"], dtype=float)
-        pred_names = [str(x) for x in pred_npz["names"]]
-        pred_dt = float(pred_npz["dt"]) if "dt" in pred_npz else 0.01
-        if "start_frame" in pred_npz:
-            pred_start = int(pred_npz["start_frame"])
-        elif "window" in pred_npz:
-            pred_start = int(pred_npz["window"]) - 1
-        else:
-            pred_start = 99
         skel_dofs = {skel.getDofByIndex(i).getName(): i for i in range(skel.getNumDofs())}
-        pred_dof_map = [(skel_dofs[name], j) for j, name in enumerate(pred_names) if name in skel_dofs]
-        grav_cols = None
-        if args.pred_pelvis_tilt:
-            g_names = ["gravity_in_pelvis_x", "gravity_in_pelvis_y", "gravity_in_pelvis_z"]
-            if all(n in pred_names for n in g_names) and all(n in skel_dofs for n in ("pelvis_tilt", "pelvis_list", "pelvis_rotation")):
-                grav_cols = [pred_names.index(n) for n in g_names]
-                idx_tilt, idx_list, idx_rot = skel_dofs["pelvis_tilt"], skel_dofs["pelvis_list"], skel_dofs["pelvis_rotation"]
+        opacity = 0.65 if len(args.pred) == 1 else 0.35
+        for p_idx, pred_path in enumerate(args.pred):
+            pred_npz = np.load(pred_path, allow_pickle=True)
+            pred_q = np.asarray(pred_npz["q_pred"], dtype=float)
+            pred_names = [str(x) for x in pred_npz["names"]]
+            pred_dt = float(pred_npz["dt"]) if "dt" in pred_npz else 0.01
+            if "start_frame" in pred_npz:
+                pred_start = int(pred_npz["start_frame"])
+            elif "window" in pred_npz:
+                pred_start = int(pred_npz["window"]) - 1
             else:
-                print("attention : --pred-pelvis-tilt ignore (gravity_in_pelvis_* ou DDL bassin absents)")
-        if args.stick:
-            for i, b in enumerate(bodies):
-                root["pred_joints"][b.getName()].set_object(g.Sphere(0.02), mat(0x1144bb))
-                if parents[i] >= 0:
-                    root["pred_bones"][b.getName()].set_object(g.Cylinder(1.0, 0.012), mat(0x2277ff, 0.9))
-        else:
-            for _, part_name, geom, _ in mannequin:
-                root["pred_body"][part_name].set_object(geom, mat(0x2277ff, 0.65))
-        print(f"prediction : {args.pred} ({len(pred_q)} frames, start={pred_start}, dt={pred_dt} s, "
-              f"{len(pred_dof_map)} DDL mappes)")
+                pred_start = 99
+            pred_dof_map = [(skel_dofs[name], j) for j, name in enumerate(pred_names) if name in skel_dofs]
+            grav_cols = None
+            idx_tilt = idx_list = idx_rot = None
+            if args.pred_pelvis_tilt:
+                g_names = ["gravity_in_pelvis_x", "gravity_in_pelvis_y", "gravity_in_pelvis_z"]
+                if all(n in pred_names for n in g_names) and all(n in skel_dofs for n in ("pelvis_tilt", "pelvis_list", "pelvis_rotation")):
+                    grav_cols = [pred_names.index(n) for n in g_names]
+                    idx_tilt, idx_list, idx_rot = skel_dofs["pelvis_tilt"], skel_dofs["pelvis_list"], skel_dofs["pelvis_rotation"]
+                else:
+                    print("attention : --pred-pelvis-tilt ignore (gravity_in_pelvis_* ou DDL bassin absents)")
+            col = pred_colors[p_idx % len(pred_colors)]
+            tag = f"pred_{p_idx}"
+            if args.stick:
+                for i, b in enumerate(bodies):
+                    root[f"{tag}_joints"][b.getName()].set_object(g.Sphere(0.02), mat(col))
+                    if parents[i] >= 0:
+                        root[f"{tag}_bones"][b.getName()].set_object(g.Cylinder(1.0, 0.012), mat(col, 0.8))
+            else:
+                for _, part_name, geom, _ in mannequin:
+                    root[f"{tag}_body"][part_name].set_object(geom, mat(col, opacity))
+            preds.append((tag, pred_q, pred_dt, pred_start, pred_dof_map, grav_cols, idx_tilt, idx_list, idx_rot))
+            print(f"prediction [{p_idx}] : {pred_path} ({len(pred_q)} frames, start={pred_start}, dt={pred_dt} s, "
+                  f"{len(pred_dof_map)} DDL mappes)")
 
     poses = []  # par frame affichee : [(chemin, transformation, couleur ou None)]
     for i_f, f in enumerate(frames[::args.stride]):
@@ -299,7 +306,7 @@ def main():
                 a = R @ a_loc + o
                 pose.append((("force_converted", side),
                              segment(a, a + R @ Fl / weight * args.force_scale) if on else HIDDEN, None))
-        if pred_q is not None:
+        for tag, pred_q, pred_dt, pred_start, pred_dof_map, grav_cols, idx_tilt, idx_list, idx_rot in preds:
             kp = round((args.start + i_f * args.stride) * dt / pred_dt) - pred_start
             if 0 <= kp < len(pred_q):
                 pos_pred = np.array(pp.pos, dtype=float)
@@ -319,22 +326,22 @@ def main():
                 if args.stick:
                     pred_origins = [T[:3, 3] for T in pred_mats]
                     for i, b in enumerate(bodies):
-                        pose.append((("pred_joints", b.getName()), tf.translation_matrix(pred_origins[i]), None))
+                        pose.append(((f"{tag}_joints", b.getName()), tf.translation_matrix(pred_origins[i]), None))
                         if parents[i] >= 0:
-                            pose.append((("pred_bones", b.getName()),
+                            pose.append(((f"{tag}_bones", b.getName()),
                                          segment(pred_origins[parents[i]], pred_origins[i]), None))
                 else:
                     for idx, part_name, _, T_loc in mannequin:
-                        pose.append((("pred_body", part_name), pred_mats[idx] @ T_loc, None))
+                        pose.append(((f"{tag}_body", part_name), pred_mats[idx] @ T_loc, None))
             else:
                 if args.stick:
                     for i, b in enumerate(bodies):
-                        pose.append((("pred_joints", b.getName()), HIDDEN, None))
+                        pose.append(((f"{tag}_joints", b.getName()), HIDDEN, None))
                         if parents[i] >= 0:
-                            pose.append((("pred_bones", b.getName()), HIDDEN, None))
+                            pose.append(((f"{tag}_bones", b.getName()), HIDDEN, None))
                 else:
                     for _, part_name, _, _ in mannequin:
-                        pose.append((("pred_body", part_name), HIDDEN, None))
+                        pose.append(((f"{tag}_body", part_name), HIDDEN, None))
         poses.append(pose)
 
     def apply(node, pose, animated=False):
