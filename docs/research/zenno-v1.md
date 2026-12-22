@@ -206,6 +206,13 @@ Maria `16,56°` (`16,43°`, `+0,83`), Vincent `19,60°` (`31,32°`, `+0,74`).
 
 ---
 
+  - **Évaluation sans fuite sur AddBiomechanics** : `zenno_v1` inclut 5,3 % de clips issus du `train` officiel
+    d'AddBiomechanics (`split_official == "train"`) et exclut strictement le `test` officiel (`split_official ==
+    "test"`). Or la colonne maison `split == "test"` de `variant_splits.csv` (26 sujets) contient 24 sujets issus du
+    `train` officiel (dont au moins 12 confirmés dans les manifests d'entraînement de `zenno_v1`).
+    **`analysis/eval_fm_zenno_real.py` utilise donc `--addb-split-col split_official` par défaut** (18 sujets
+    `With_Arm`, **0 chevauchement** avec `zenno_v1`, incluant 9 sujets de squats et 16 de marche).
+
 ## 5. Prochaines commandes sur `pfcalcul`
 
 ```sh

@@ -619,6 +619,8 @@ def main():
     p.add_argument("--addb-t063", type=Path, default=DEFAULT_T063)
     p.add_argument("--addb-root", type=Path, default=ADDB_NPZ,
                    help="dossier AddBiomechanics_npz complet (evalue tout le test si variant_splits.csv existe)")
+    p.add_argument("--addb-split-col", choices=["split_official", "split"], default="split_official",
+                   help="colonne de variant_splits.csv pour le test AddB (defaut split_official : 0 fuite avec zenno_v1)")
     p.add_argument("--addb-bw-mode", choices=["mass_g", "mean_fz"], default="mass_g",
                    help="normalisation BW pour addb_full_test et Uhlrich (defaut mass_g = mass_kg * 9.81)")
     p.add_argument("--uhlrich-figs", type=Path, default=DEFAULT_UHLRICH_FIGS)
@@ -692,15 +694,18 @@ def main():
         splits_csv = args.addb_root / "variant_splits.csv"
         if splits_csv.is_file():
             df_sp = pd.read_csv(splits_csv)
-            test_df = df_sp[(df_sp["split"] == "test") & (df_sp["trial_ok"] == 1)]
+            split_col = args.addb_split_col if args.addb_split_col in df_sp.columns else "split"
+            test_df = df_sp[(df_sp[split_col] == "test") & (df_sp["trial_ok"] == 1)]
+            print(f"  [AddB full test W={w}] split_col={split_col}, {test_df['subject'].nunique()} sujets, "
+                  f"{len(test_df)} essais ok, bw_mode={args.addb_bw_mode}", flush=True)
             by_task = {}
             for row in test_df.itertuples(index=False):
                 npz_path = args.addb_root / row.file
                 if not npz_path.is_file():
                     continue
-                zt = np.load(npz_path, allow_pickle=False)
-                summ, _ = eval_addb_trial(zt, model, stats, names, w, args.b3d_root, True,
-                                          args.addb_bw_mode, True, 1, args.steps, use_usable=True)
+                with np.load(npz_path, allow_pickle=False) as zt:
+                    summ, _ = eval_addb_trial(zt, model, stats, names, w, args.b3d_root, True,
+                                              args.addb_bw_mode, True, 1, args.steps, use_usable=True)
                 if summ is None:
                     continue
                 by_task.setdefault(row.task, []).append(summ)
@@ -708,7 +713,8 @@ def main():
                 vals = by_task[task]
                 wt = np.array([v["frames"] for v in vals], dtype=np.float64)
                 addb_full_rows.append(dict(
-                    window=w, task=task, bw_mode=args.addb_bw_mode, trials=len(vals), frames=int(wt.sum()),
+                    window=w, task=task, split_col=split_col, bw_mode=args.addb_bw_mode,
+                    trials=len(vals), frames=int(wt.sum()),
                     legs_active_raw=float(np.average([v["legs_active_raw"] for v in vals], weights=wt)),
                     legs_active_cen=float(np.average([v["legs_active_cen"] for v in vals], weights=wt)),
                     legs_active_cc_med=float(np.average([v["legs_active_cc_med"] for v in vals], weights=wt)),
@@ -759,7 +765,8 @@ def main():
             ("pelvis_tilt_raw_isb", "Tilt ISB", ".1f"), ("pelvis_tilt_zenno", "Tilt Z-up", ".1f"),
         ]) + "\n")
     if addb_full_rows:
-        md.append("## Full AddBiomechanics `test` split (`trial_ok == 1`)\n")
+        scol = addb_full_rows[0].get("split_col", args.addb_split_col)
+        md.append(f"## Full AddBiomechanics `test` split (`{scol} == 'test'`, `trial_ok == 1`)\n")
         md.append(fmt_md_table(addb_full_rows, [
             ("window", "W", ""), ("task", "Task", ""), ("trials", "Trials", ""), ("frames", "Frames", ""),
             ("legs_active_raw", "Legs10 raw", ".2f"), ("legs_active_cen", "Legs10 cen", ".2f"),
