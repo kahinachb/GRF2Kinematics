@@ -88,18 +88,41 @@ def resample(x, t_old, t_new, nearest=False):
     return out.reshape((len(t_new),) + x.shape[1:])
 
 
-def foot_kinematics(skel, q):
+def ankle_offsets_in_foot(skel):
+    """Vecteur calcaneus -> talus (centre de cheville) exprime dans calcn_<cote>, a q = 0."""
+    saved = np.array(skel.getPositions(), dtype=float)
+    skel.setPositions(np.zeros(skel.getNumDofs()))
+    out = {}
+    for side, calcn_name in SIDES.items():
+        talus_name = calcn_name.replace("calcn", "talus")
+        calcn = skel.getBodyNode(calcn_name)
+        talus = skel.getBodyNode(talus_name)
+        if calcn is not None and talus is not None:
+            Tc = calcn.getWorldTransform()
+            Tt = talus.getWorldTransform()
+            out[f"ankle_{side}_in_foot"] = (Tc.rotation().T @ (Tt.translation() - Tc.translation())).astype(np.float32)
+    skel.setPositions(saved)
+    return out
+
+
+def foot_kinematics(skel, q, include_talus=False):
     """Pose des calcaneus (rotation, position) et position des orteils, pieds dans l'ordre de SIDES : (2, n, ...)."""
     n = len(q)
     heels = [skel.getBodyNode(b) for b in SIDES.values()]
     toes = [skel.getBodyNode(b.replace("calcn", "toes")) for b in SIDES.values()]
+    taluses = [skel.getBodyNode(b.replace("calcn", "talus")) for b in SIDES.values()] if include_talus else None
     rot, pos, toe_pos = np.zeros((2, n, 3, 3)), np.zeros((2, n, 3)), np.zeros((2, n, 3))
+    talus_pos = np.zeros((2, n, 3)) if include_talus else None
     for k in range(n):
         skel.setPositions(q[k])
         for j in range(2):
             W = heels[j].getWorldTransform()
             rot[j, k], pos[j, k] = W.rotation(), W.translation()
             toe_pos[j, k] = toes[j].getWorldTransform().translation()
+            if include_talus:
+                talus_pos[j, k] = taluses[j].getWorldTransform().translation()
+    if include_talus:
+        return rot, pos, toe_pos, talus_pos
     return rot, pos, toe_pos
 
 
@@ -123,6 +146,9 @@ def convert_trial(s, t, skel, k_pass, args, raw=False):
     contacts = list(s.getGroundForceBodies())
     if not all(c in contacts for c in SIDES.values()):
         return None, "pas les deux pieds en contact"
+    use_talus = args.moment_point == "talus"
+    if use_talus and any(skel.getBodyNode(b.replace("calcn", "talus")) is None for b in SIDES.values()):
+        return None, "corps talus manquant pour --moment-point talus"
     frames = s.readFrames(t, 0, s.getTrialLength(t), includeSensorData=raw, includeProcessingPasses=True)
     n = len(frames)
     pp = [f.processingPasses[k_pass] for f in frames]
@@ -147,6 +173,7 @@ def convert_trial(s, t, skel, k_pass, args, raw=False):
     M0[np.linalg.norm(F, axis=2) <= 1e-6] = 0
 
     # a la frequence native : decalage des plateformes puis tests par frame (le CoP ne s'interpole pas)
+    ankle_offs = ankle_offsets_in_foot(skel)
     rot, pos, toe_pos = foot_kinematics(skel, q)
     offsets = {}
     for j, side in enumerate(SIDES):
@@ -166,15 +193,22 @@ def convert_trial(s, t, skel, k_pass, args, raw=False):
         t_new = np.arange(0, t_old[-1] + 1e-9, 1 / args.fps)
         q, F, M0 = (resample(x, t_old, t_new) for x in (q, F, M0))
         usable, clean = (resample(x, t_old, t_new, nearest=True) for x in (usable, clean))
+    if use_talus:
+        rot, pos, _, talus_pos = foot_kinematics(skel, q, include_talus=True)
+    elif resampled:
         rot, pos, _ = foot_kinematics(skel, q)  # pose des pieds a la nouvelle frequence
 
-    out = {"q": q, "usable": usable, "clean": clean, "raw_cop_frac": np.float32(raw_frac), **offsets}
+    out = {"q": q, "usable": usable, "clean": clean, "raw_cop_frac": np.float32(raw_frac),
+           "moment_point": np.array(args.moment_point), **offsets, **ankle_offs}
     for j, side in enumerate(SIDES):
         Rt = np.transpose(rot[j], (0, 2, 1))
-        M = M0[:, j] - np.cross(pos[j], F[:, j])  # moment a l'origine du pied, repere monde
+        m_origin = talus_pos[j] if use_talus else pos[j]
+        M = M0[:, j] - np.cross(m_origin, F[:, j])  # moment au point de reference (calcn ou talus), repere monde
         out[f"grfm_{side}_foot"] = np.c_[np.einsum("nij,nj->ni", Rt, F[:, j]), np.einsum("nij,nj->ni", Rt, M)]
         out[f"force_{side}_world"], out[f"moment_origin_{side}_world"] = F[:, j], M0[:, j]
         out[f"foot_{side}_rot"], out[f"foot_{side}_pos"] = rot[j], pos[j]
+        if use_talus:
+            out[f"ankle_{side}_pos"] = talus_pos[j]
     out = {k: (v.astype(np.float32) if v.dtype == np.float64 else v) for k, v in out.items()}
     return out, None
 
@@ -198,8 +232,10 @@ def round_trip_error(z):
     """Erreur max relative (en part du poids du corps) entre le torseur d'origine (repere monde, au point origine du
     labo) et celui recalcule depuis le repere du pied."""
     err, w = 0.0, float(z["mass_kg"]) * 9.81 if "mass_kg" in z else 1.0
+    use_talus = str(z["moment_point"]) == "talus" if "moment_point" in z else False
     for side in SIDES:
-        R, o = z[f"foot_{side}_rot"].astype(float), z[f"foot_{side}_pos"].astype(float)
+        R = z[f"foot_{side}_rot"].astype(float)
+        o = z[f"ankle_{side}_pos"].astype(float) if (use_talus and f"ankle_{side}_pos" in z) else z[f"foot_{side}_pos"].astype(float)
         g = z[f"grfm_{side}_foot"].astype(float)
         F, M0 = z[f"force_{side}_world"].astype(float), z[f"moment_origin_{side}_world"].astype(float)
         F_back = np.einsum("nij,nj->ni", R, g[:, :3])
@@ -213,6 +249,9 @@ def main():
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--arms", default="With_Arm", choices=["With_Arm", "No_Arm"])
+    p.add_argument("--moment-point", default="calcn", choices=["calcn", "talus"],
+                   help="point de reduction des moments dans le repere du pied : calcn (defaut, compatibilite "
+                        "train_fm_addb.py) ou talus (centre de cheville, convention zenno_v1)")
     p.add_argument("--exclude-tasks", nargs="*", default=["sit-to-stand"])
     p.add_argument("--fps", type=float, default=100.0)
     p.add_argument("--load-bw", type=float, default=0.08,

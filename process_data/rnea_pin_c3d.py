@@ -71,8 +71,12 @@ def process_subject_task(subject, task):
     grf_df[cols_to_filter] = lowpass_filter(
         grf_df_raw[cols_to_filter].to_numpy(), cutoff=2, fs=fps)
 
-    off_fx1 = grf_df[fx1].mean();  off_fy1 = grf_df[fy1].mean()
-    off_fx2 = grf_df[fx2].mean();  off_fy2 = grf_df[fy2].mean()
+    # Retirer uniquement la derive horizontale nette (F1 + F2) pour preserver
+    # les efforts mediolateraux internes egaux et opposes entre les deux pieds.
+    off_fx = 0.5 * (grf_df[fx1].mean() + grf_df[fx2].mean())
+    off_fy = 0.5 * (grf_df[fy1].mean() + grf_df[fy2].mean())
+    off_fx1 = off_fx2 = off_fx
+    off_fy1 = off_fy2 = off_fy
 
     fz_mean = np.mean(grf_df[fz1].iloc[:].values + grf_df[fz2].iloc[:].values)
 
