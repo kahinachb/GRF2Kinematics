@@ -712,18 +712,24 @@ def main():
             for task in sorted(by_task):
                 vals = by_task[task]
                 wt = np.array([v["frames"] for v in vals], dtype=np.float64)
+
+                def _wavg(key):
+                    arr = np.array([v[key] for v in vals], dtype=np.float64)
+                    ok = np.isfinite(arr)
+                    return float(np.average(arr[ok], weights=wt[ok])) if ok.any() else float("nan")
+
                 addb_full_rows.append(dict(
                     window=w, task=task, split_col=split_col, bw_mode=args.addb_bw_mode,
                     trials=len(vals), frames=int(wt.sum()),
-                    legs_active_raw=float(np.average([v["legs_active_raw"] for v in vals], weights=wt)),
-                    legs_active_cen=float(np.average([v["legs_active_cen"] for v in vals], weights=wt)),
-                    legs_active_cc_med=float(np.average([v["legs_active_cc_med"] for v in vals], weights=wt)),
-                    trunk_raw=float(np.average([v["trunk_raw"] for v in vals], weights=wt)),
-                    arms_active_raw=float(np.average([v["arms_active_raw"] for v in vals], weights=wt)),
-                    all_active_raw=float(np.average([v["all_active_raw"] for v in vals], weights=wt)),
-                    world_thigh_r_raw=float(np.average([v["world_thigh_r_raw"] for v in vals], weights=wt)),
-                    world_thigh_l_raw=float(np.average([v["world_thigh_l_raw"] for v in vals], weights=wt)),
-                    pelvis_tilt_zenno=float(np.average([v["pelvis_tilt_zenno"] for v in vals], weights=wt)),
+                    legs_active_raw=_wavg("legs_active_raw"),
+                    legs_active_cen=_wavg("legs_active_cen"),
+                    legs_active_cc_med=_wavg("legs_active_cc_med"),
+                    trunk_raw=_wavg("trunk_raw"),
+                    arms_active_raw=_wavg("arms_active_raw"),
+                    all_active_raw=_wavg("all_active_raw"),
+                    world_thigh_r_raw=_wavg("world_thigh_r_raw"),
+                    world_thigh_l_raw=_wavg("world_thigh_l_raw"),
+                    pelvis_tilt_zenno=_wavg("pelvis_tilt_zenno"),
                 ))
 
     write_csv(out / "addb_t063_ablation.csv", t063_ablation)
